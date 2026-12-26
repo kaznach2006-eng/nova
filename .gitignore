@@ -1,0 +1,18 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+__pycache__/
+vendor/
+
+# секреты и локальные настройки — никогда в репозиторий
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+credentials*.json
+*.nova
