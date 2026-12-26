@@ -54,6 +54,7 @@ function ensureEntry(key: string, src: string): Entry {
   entry.loading = new Promise<void>((resolve) => {
     el.onloadeddata = () => {
       entry.ready = true
+      if (el.videoWidth) sizes.set(src, { w: el.videoWidth, h: el.videoHeight })
       resolve()
     }
     el.onerror = () => {
@@ -74,14 +75,89 @@ export function videoElement(key: string): HTMLVideoElement | undefined {
   return e?.ready ? e.el : undefined
 }
 
-// гарантируем, что у каждого видео (в т.ч. внутри вложенных сцен) есть загруженный <video>
-export async function loadVideos(doc: NovaDocument): Promise<void> {
+// Размер кадра исходника: его знаем и тогда, когда сам <video> далеко от плейхеда и закрыт
+const sizes = new Map<string, { w: number; h: number }>()
+export function sourceSize(src: string | undefined): { w: number; h: number } | undefined {
+  return src === undefined ? undefined : sizes.get(src)
+}
+
+// В длинном ролике сотни кусков. Все сразу <video> не держим: это гигабайты видеопамяти и рывки.
+// До FEW экземпляров — открыты все, дальше — только те, что рядом с плейхедом.
+const FEW = 48
+const AHEAD = 8
+const BEHIND = 2
+const KEEP = 20 // закрываем то, что дальше этого: шаг туда-сюда не должен открывать файлы заново
+
+let held = 0
+// Пока идёт экспорт или съёмка кадров, окно не закрывает записи, которые им нужны
+export function holdVideos(): () => void {
+  held++
+  let done = false
+  return () => {
+    if (!done) held--
+    done = true
+  }
+}
+
+const dropped: ((el: HTMLVideoElement) => void)[] = []
+export function onVideoDrop(fn: (el: HTMLVideoElement) => void): void {
+  dropped.push(fn)
+}
+
+const within = (v: MediaInstance, t: number, back: number, fwd: number, duration: number): boolean =>
+  (v.end >= t - back && v.start <= t + fwd) || (t + fwd > duration && v.start <= t + fwd - duration) // повтор: после конца — начало
+
+let trimmed = 0
+function trimVideos(all: MediaInstance[], t: number, duration: number): void {
+  if (held || entries.size <= FEW || performance.now() - trimmed < 1000) return
+  trimmed = performance.now()
+  const near = new Set(all.filter((v) => within(v, t, KEEP, KEEP, duration)).map((v) => v.key))
+  for (const [key, e] of entries) {
+    if (near.has(key) || !e.ready) continue
+    entries.delete(key)
+    for (const fn of dropped) fn(e.el)
+    e.el.pause()
+    e.el.removeAttribute('src')
+    e.el.load()
+  }
+}
+
+// Открыть видео и звук документа (в т.ч. внутри вложенных сцен) и дождаться их.
+// near — секунда плейхеда: в длинном ролике открываем только соседей и ждём лишь то, что в кадре.
+// ids — нужны только эти слои верхнего уровня.
+export async function loadVideos(doc: NovaDocument, want: { near?: number; ids?: string[] } = {}): Promise<void> {
+  const tops = doc.layers.filter((l) => (l.kind === 'video' || l.kind === 'audio') && l.src && (!want.ids || want.ids.includes(l.id)))
   const jobs = new Map<string, Entry>()
-  for (const v of flattenMedia(doc)) jobs.set(v.key, ensureEntry(v.key, v.layer.src as string))
-  // скрытые и вышедшие за окно видео верхнего уровня тоже нужны (габариты рамки, инспектор)
-  const tops = doc.layers.filter((l) => (l.kind === 'video' || l.kind === 'audio') && l.src)
-  for (const l of tops) if (!jobs.has(l.id)) jobs.set(l.id, ensureEntry(l.id, l.src as string))
-  const pending = [...jobs.values()].filter((e) => !e.ready && !e.failed)
+  let wait: Entry[] | null = null
+  const all = want.ids ? [] : flattenMedia(doc)
+  const near = want.near
+  if (near !== undefined && all.length > FEW) {
+    wait = []
+    const asked = new Set<string>()
+    for (const v of all) {
+      const src = v.layer.src as string
+      const now = isActive(v, near)
+      // по одному экземпляру каждого файла открываем всё равно: нужен размер кадра
+      const probe = v.layer.kind === 'video' && !sizes.has(src) && !asked.has(src)
+      if (!now && !probe && !within(v, near, BEHIND, AHEAD, doc.duration)) continue
+      asked.add(src)
+      const e = ensureEntry(v.key, src)
+      jobs.set(v.key, e)
+      if (now) wait.push(e)
+    }
+    for (const l of tops) {
+      const have = jobs.get(l.id) ?? (l.vduration === undefined ? ensureEntry(l.id, l.src as string) : entries.get(l.id))
+      if (!have || have.src !== l.src) continue
+      jobs.set(l.id, have)
+      if (l.vduration === undefined) wait.push(have) // без длины файла клип не подрезать
+    }
+    trimVideos(all, near, doc.duration)
+  } else {
+    for (const v of all) jobs.set(v.key, ensureEntry(v.key, v.layer.src as string))
+    // скрытые и вышедшие за окно видео верхнего уровня тоже нужны (габариты рамки, инспектор)
+    for (const l of tops) if (!jobs.has(l.id)) jobs.set(l.id, ensureEntry(l.id, l.src as string))
+  }
+  const pending = (wait ?? [...jobs.values()]).filter((e) => !e.ready && !e.failed)
   if (pending.length) await Promise.all(pending.map((e) => e.loading))
   for (const l of tops) {
     const e = jobs.get(l.id)

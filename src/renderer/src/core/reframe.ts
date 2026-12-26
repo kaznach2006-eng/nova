@@ -22,7 +22,7 @@ export async function autoReframe(id: string, onProgress?: (p: number) => void):
   let doc = bus.getDocument()
   let l = doc.layers.find((x) => x.id === id) as Layer | undefined
   if (!l || l.kind !== 'video' || !l.src) throw new Error('авто-кадр — для видео-клипа')
-  await loadVideos(doc)
+  await loadVideos(doc, { ids: [id] })
   doc = bus.getDocument()
   l = doc.layers.find((x) => x.id === id)!
   const size = layerSize(l)

@@ -4,12 +4,20 @@
 import { NovaDocument } from './document'
 import { duckCurve, levelAt } from './duck'
 import { flattenMedia } from './scenes'
-import { videoElement } from './video'
+import { onVideoDrop, videoElement } from './video'
 import { fxChain, type VoiceFx } from './voicefx'
 
 let actx: AudioContext | null = null
 const nodes = new Map<HTMLVideoElement, { src: MediaElementAudioSourceNode; gain: GainNode; fx?: VoiceFx }>()
 let recordDest: MediaStreamAudioDestinationNode | null = null
+// запись закрыли (далеко от плейхеда) — её звуковая цепочка больше не нужна
+onVideoDrop((el) => {
+  const n = nodes.get(el)
+  if (!n) return
+  n.src.disconnect()
+  n.gain.disconnect()
+  nodes.delete(el)
+})
 let recording = false
 
 function ctx(): AudioContext {

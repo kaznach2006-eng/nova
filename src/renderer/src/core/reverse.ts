@@ -20,7 +20,7 @@ export async function setReversed(id: string, on: boolean, onProgress?: (part: n
   const path = mediaPath(l.src)
   if (!canReverse(l) || !path) throw new Error('задом наперёд идут видео и звук из файлов на диске')
   if (!window.novaReverse) throw new Error('это работает только в приложении Nova')
-  await loadVideos(bus.getDocument())
+  await loadVideos(bus.getDocument(), { ids: [l.id] })
   const el = videoElement(l.id)
   const length = el && Number.isFinite(el.duration) ? el.duration : l.vduration
   if (!length) throw new Error('файл не читается')

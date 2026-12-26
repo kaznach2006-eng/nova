@@ -14,7 +14,7 @@ import { getScene, layerOut } from '../core/scenes'
 import { clipLength, getTrackClips } from '../core/track'
 import { transitionInfo } from '../core/transitions'
 import { Icon, type IconName } from './Icon'
-import { Waveform } from './Waveform'
+import { SOFT, Waveform } from './Waveform'
 import { VolumeLine, VOLUME_SPAN } from './VolumeLine'
 
 const LABEL = 92 // ширина колонки подписей, px (как --tl-label в index.css)
@@ -105,6 +105,8 @@ export interface TimelineProps {
 
 export function Timeline(props: TimelineProps): JSX.Element {
   const { doc, selectedId, playing } = props
+  const live = useRef(props) // полосы запоминаются между кадрами, а обработчики окна меняются
+  live.current = props
   const duration = doc.duration
   const scroller = useRef<HTMLDivElement>(null)
   const ruler = useRef<HTMLDivElement>(null)
@@ -602,9 +604,13 @@ export function Timeline(props: TimelineProps): JSX.Element {
 
   const titleOf = (l: Layer): string => (l.kind === 'scene' ? getScene(doc, l.sceneId)?.name ?? l.name : shownName(l))
 
-  const bar = (l: Layer): JSX.Element => {
+  // полоса за краем окна не рисуется: в длинном ролике их сотни
+  const offView = (from: number, len: number): boolean => x(from + len) < viewL || x(from) > viewR
+
+  const bar = (l: Layer): JSX.Element | null => {
     const a = l.inPoint ?? 0
     const len = Math.max(0.02, layerOut(l, duration) - a)
+    if (l.id !== selectedId && offView(a, len)) return null
     const name = titleOf(l)
     const sel = l.id === selectedId
     return (
@@ -614,7 +620,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
         style={{ left: x(a), width: x(len) }}
         title={`${name}, ${len.toFixed(1)} с\nТащи, чтобы сдвинуть; за края — подрезать`}
         onMouseDown={(e) => dragBar(e, l, 'move')}
-        onDoubleClick={() => l.kind === 'scene' && l.sceneId && props.onOpenScene(l.sceneId)}
+        onDoubleClick={() => l.kind === 'scene' && l.sceneId && live.current.onOpenScene(l.sceneId)}
       >
         {l.kind === 'audio' && wave(l, a, len)}
         {l.beats && <Beats layer={l} duration={duration} pps={pps} left={viewL} right={viewR} ready={rhythms} />}
@@ -667,6 +673,92 @@ export function Timeline(props: TimelineProps): JSX.Element {
         {items.map(bar)}
       </div>
     </div>
+  )
+
+  // Дорожки не зависят от плейхеда: во время просмотра их не пересобираем на каждом кадре
+  const rows = useMemo(
+    () => (
+      <>
+          {[...lanes.over].reverse().map((r, i) => laneRow(`o${i}`, i === 0 ? 'Поверх' : '', r))}
+
+          <div className="tl-row montage-row">
+            <div className="tl-label">
+              <button className="tl-add" onClick={() => live.current.onAddClip()} title="Добавить видео и фото в монтаж (можно сразу несколько)">
+                <Icon name="film" size={13} /> Клип
+              </button>
+            </div>
+            <div className="tl-track montage-track" style={{ width }} onMouseDown={onEmpty}>
+              {clips.length === 0 && <span className="tl-empty">Нажми «Клип» или перетащи сюда видео и фото</span>}
+              {clips.map((c) => {
+                const a = c.inPoint ?? 0
+                const len = clipLength(c)
+                const nested = c.kind === 'scene'
+                if (c.id !== selectedId && offView(a, len)) return null
+                return (
+                  <div
+                    key={c.id}
+                    className={`mclip ${kindClass(c)} ${c.id === selectedId ? 'sel' : ''} ${c.visible === false ? 'dim' : ''} ${c.kind}`}
+                    style={{ left: x(a), width: Math.max(3, x(len)) }}
+                    title={`${titleOf(c)}, ${len.toFixed(1)} с\nТащи, чтобы переставить; за края — подрезать${nested ? '\nДвойной клик — открыть сцену' : ''}`}
+                    onDoubleClick={() => nested && c.sceneId && live.current.onOpenScene(c.sceneId)}
+                    onMouseDown={(e) => dragClip(e, c, 'move')}
+                  >
+                    {c.kind === 'image' && c.src && <ClipPoster src={c.src} kind="image" />}
+                    {c.kind === 'video' && strip(c, a, len)}
+                    {c.kind === 'video' && wave(c, a, len)}
+                    {c.kind === 'video' && volumeLine(c, a, len)}
+                    {x(len - (c.fadeIn ?? 0)) > 34 && (
+                      <span className="mclip-name" style={{ marginLeft: x(c.fadeIn ?? 0) + 3, marginRight: x(c.fadeOut ?? 0) }}>
+                        {nested && <Icon name="scene" size={11} />}
+                        {titleOf(c)}
+                        {rateTag(c)}
+                      </span>
+                    )}
+                    <span className="edge l" onMouseDown={(e) => dragClip(e, c, 'in')} />
+                    <span className="edge r" onMouseDown={(e) => dragClip(e, c, 'out')} />
+                  </div>
+                )
+              })}
+              {clips.slice(1).map((c) => {
+                const fi = c.fadeIn ?? 0
+                const name = transitionInfo(c.transition?.type).name
+                if (offView(c.inPoint ?? 0, fi)) return null
+                return (
+                  <button
+                    key={c.id}
+                    className={`mjoint ${fi > 0 ? 'on' : ''} ${c.id === props.jointId ? 'sel' : ''}`}
+                    style={{ left: x((c.inPoint ?? 0) + fi / 2), width: fi > 0 ? Math.max(16, x(fi)) : undefined }}
+                    title={fi > 0 ? `${name}, ${fi.toFixed(2)} с` : 'Прямая склейка. Клик — выбрать переход'}
+                    aria-label={fi > 0 ? `Переход: ${name}` : 'Добавить переход'}
+                    onClick={() => live.current.onJoint(c.id)}
+                  >
+                    <Icon name="transition" size={11} />
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {[...lanes.under].reverse().map((r, i) => laneRow(`u${i}`, i === 0 ? 'Фон' : '', r))}
+
+          {(lanes.audio.length ? lanes.audio : [[]]).map((r, i) => (
+            <div className="tl-row audio-row" key={`a${i}`}>
+              <div className="tl-label">
+                {i === 0 && (
+                  <button className="tl-add" onClick={() => live.current.onAddAudio()} title="Добавить музыку или голос">
+                    <Icon name="music" size={13} /> Звук
+                  </button>
+                )}
+              </div>
+              <div className="tl-track" style={{ width }} onMouseDown={onEmpty}>
+                {!lanes.audio.length && <span className="tl-empty">Музыка и голос</span>}
+                {r.map(bar)}
+              </div>
+            </div>
+          ))}
+      </>
+    ),
+    [doc.layers, doc.duration, doc.scenes, doc.marks, pps, viewL, viewR, avail, selectedId, props.jointId, rhythms, duck]
   )
 
   // ползунок масштаба логарифмический: одинаковый ход приближает в одинаковое число раз
@@ -786,81 +878,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
             </div>
           </div>
 
-          {[...lanes.over].reverse().map((r, i) => laneRow(`o${i}`, i === 0 ? 'Поверх' : '', r))}
-
-          <div className="tl-row montage-row">
-            <div className="tl-label">
-              <button className="tl-add" onClick={props.onAddClip} title="Добавить видео и фото в монтаж (можно сразу несколько)">
-                <Icon name="film" size={13} /> Клип
-              </button>
-            </div>
-            <div className="tl-track montage-track" style={{ width }} onMouseDown={onEmpty}>
-              {clips.length === 0 && <span className="tl-empty">Нажми «Клип» или перетащи сюда видео и фото</span>}
-              {clips.map((c) => {
-                const a = c.inPoint ?? 0
-                const len = clipLength(c)
-                const nested = c.kind === 'scene'
-                return (
-                  <div
-                    key={c.id}
-                    className={`mclip ${kindClass(c)} ${c.id === selectedId ? 'sel' : ''} ${c.visible === false ? 'dim' : ''} ${c.kind}`}
-                    style={{ left: x(a), width: Math.max(3, x(len)) }}
-                    title={`${titleOf(c)}, ${len.toFixed(1)} с\nТащи, чтобы переставить; за края — подрезать${nested ? '\nДвойной клик — открыть сцену' : ''}`}
-                    onDoubleClick={() => nested && c.sceneId && props.onOpenScene(c.sceneId)}
-                    onMouseDown={(e) => dragClip(e, c, 'move')}
-                  >
-                    {c.kind === 'image' && c.src && <ClipPoster src={c.src} kind="image" />}
-                    {c.kind === 'video' && strip(c, a, len)}
-                    {c.kind === 'video' && wave(c, a, len)}
-                    {c.kind === 'video' && volumeLine(c, a, len)}
-                    {x(len - (c.fadeIn ?? 0)) > 34 && (
-                      <span className="mclip-name" style={{ marginLeft: x(c.fadeIn ?? 0) + 3, marginRight: x(c.fadeOut ?? 0) }}>
-                        {nested && <Icon name="scene" size={11} />}
-                        {titleOf(c)}
-                        {rateTag(c)}
-                      </span>
-                    )}
-                    <span className="edge l" onMouseDown={(e) => dragClip(e, c, 'in')} />
-                    <span className="edge r" onMouseDown={(e) => dragClip(e, c, 'out')} />
-                  </div>
-                )
-              })}
-              {clips.slice(1).map((c) => {
-                const fi = c.fadeIn ?? 0
-                const name = transitionInfo(c.transition?.type).name
-                return (
-                  <button
-                    key={c.id}
-                    className={`mjoint ${fi > 0 ? 'on' : ''} ${c.id === props.jointId ? 'sel' : ''}`}
-                    style={{ left: x((c.inPoint ?? 0) + fi / 2), width: fi > 0 ? Math.max(16, x(fi)) : undefined }}
-                    title={fi > 0 ? `${name}, ${fi.toFixed(2)} с` : 'Прямая склейка. Клик — выбрать переход'}
-                    aria-label={fi > 0 ? `Переход: ${name}` : 'Добавить переход'}
-                    onClick={() => props.onJoint(c.id)}
-                  >
-                    <Icon name="transition" size={11} />
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {[...lanes.under].reverse().map((r, i) => laneRow(`u${i}`, i === 0 ? 'Фон' : '', r))}
-
-          {(lanes.audio.length ? lanes.audio : [[]]).map((r, i) => (
-            <div className="tl-row audio-row" key={`a${i}`}>
-              <div className="tl-label">
-                {i === 0 && (
-                  <button className="tl-add" onClick={props.onAddAudio} title="Добавить музыку или голос">
-                    <Icon name="music" size={13} /> Звук
-                  </button>
-                )}
-              </div>
-              <div className="tl-track" style={{ width }} onMouseDown={onEmpty}>
-                {!lanes.audio.length && <span className="tl-empty">Музыка и голос</span>}
-                {r.map(bar)}
-              </div>
-            </div>
-          ))}
+          {rows}
 
           {selected &&
             keyed.map((prop) => {
@@ -916,7 +934,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
             <div key={m.id} className={`tl-markline ${m.color ?? 'yellow'}`} style={{ left: LABEL + x(markAt(m)) }} />
           ))}
           {snapAt !== null && <div className="tl-snap" style={{ left: LABEL + x(snapAt) }} />}
-          <div className="playhead" style={{ left: LABEL + x(doc.time) }} />
+          <div className="playhead" style={{ transform: `translateX(${LABEL + x(doc.time)}px)` }} />
         </div>
       </div>
       {props.markEdit && (
@@ -1061,7 +1079,7 @@ function ClipStrip(props: { src: string; from: number; pps: number; left: number
     const w = Math.max(1, Math.round(props.right - props.left))
     cv.width = Math.round(w * dpr)
     cv.height = Math.round(h * dpr)
-    const ctx = cv.getContext('2d')
+    const ctx = cv.getContext('2d', SOFT)
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)

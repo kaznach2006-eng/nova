@@ -9,7 +9,7 @@ import { MAX_SIDE, trail, warp } from './warp'
 import { drawShape } from './shapes'
 import { sampleLayer, timingAlpha } from './anim'
 import { getScene, layerOut, MAX_SCENE_DEPTH } from './scenes'
-import { videoElement } from './video'
+import { videoElement, sourceSize } from './video'
 import { drawTransition } from './transitions'
 import { captionSize, drawCaptions, drawText, textSize } from './textDraw'
 import { curvesActive, applyCurves } from './curves'
@@ -33,8 +33,9 @@ export function layerSize(layer: Layer): { w: number; h: number } {
   if (layer.kind === 'scene') {
     return { w: layer.width ?? 1280, h: layer.height ?? 720 } // кадр вложенной сцены = размер документа
   }
-  if (layer.kind === 'video' && layer._video) {
-    return { w: layer._video.videoWidth || 320, h: layer._video.videoHeight || 180 }
+  if (layer.kind === 'video' && (layer._video || sourceSize(layer.src))) {
+    if (layer._video?.videoWidth) return { w: layer._video.videoWidth, h: layer._video.videoHeight }
+    return sourceSize(layer.src) ?? { w: 320, h: 180 }
   }
   if (layer.kind === 'null') return { w: 120, h: 120 } // рамка, за которую связку берут мышью
   if (layer.kind === 'captions') return captionSize(layer)

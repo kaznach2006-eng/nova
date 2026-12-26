@@ -54,7 +54,7 @@ import { chaptersOf } from './chapters'
 import { DOODLE_LOOK, type Doodle } from './doodle'
 import { hotWords, titleY, TITLES, wordsOf, type TitleId } from './titles'
 import { overlaySpan } from './importMedia'
-import { loadVideos, seekVideos, videosAt } from './video'
+import { holdVideos, loadVideos, seekVideos, videosAt } from './video'
 import { followUnder } from './followLayer'
 
 // то, что видит main/Claude: документ без несериализуемого _img и тяжёлого src (ключи отдаём)
@@ -115,7 +115,7 @@ async function exportPngDataUrl(): Promise<string> {
   const ctx = off.getContext('2d')
   if (!ctx) throw new Error('no 2d context')
   await loadImages(doc)
-  await loadVideos(doc)
+  await loadVideos(doc, { near: doc.time })
   await seekVideos(doc, doc.time, 3000) // без этого в кадр мог попасть прежний момент видео
   renderDocument(ctx, doc, null, false)
   return off.toDataURL('image/png')
@@ -139,18 +139,23 @@ async function contactSheet(doc: NovaDocument, times: number[], cell = times.len
   out.imageSmoothingQuality = 'high'
   out.font = '14px "Segoe UI", sans-serif'
   await loadImages(doc)
-  await loadVideos(doc)
-  for (const [i, raw] of times.entries()) {
-    const time = Math.max(0, Math.min(doc.duration, raw))
-    const now = { ...doc, time }
-    let ready = await seekVideos(now, time, 15000)
-    for (let i = 0; i < 8 && ready && !videosAt(now, time); i++) ready = await seekVideos(now, time, 15000)
-    renderDocument(ctx, now, null, true)
-    const x = (i % cols) * (w + 6)
-    const y = Math.floor(i / cols) * (h + 24)
-    out.drawImage(frame, x, y, w, h)
-    out.fillStyle = '#fff'
-    out.fillText(`${time.toFixed(2)} с${ready ? '' : ' · видео не успело загрузиться'}`, x + 4, y + h + 16)
+  const free = holdVideos()
+  try {
+    for (const [i, raw] of times.entries()) {
+      const time = Math.max(0, Math.min(doc.duration, raw))
+      const now = { ...doc, time }
+      await loadVideos(now, { near: time })
+      let ready = await seekVideos(now, time, 15000)
+      for (let i = 0; i < 8 && ready && !videosAt(now, time); i++) ready = await seekVideos(now, time, 15000)
+      renderDocument(ctx, now, null, true)
+      const x = (i % cols) * (w + 6)
+      const y = Math.floor(i / cols) * (h + 24)
+      out.drawImage(frame, x, y, w, h)
+      out.fillStyle = '#fff'
+      out.fillText(`${time.toFixed(2)} с${ready ? '' : ' · видео не успело загрузиться'}`, x + 4, y + h + 16)
+    }
+  } finally {
+    free()
   }
   return sheet.toDataURL('image/jpeg', 0.88)
 }
@@ -737,7 +742,7 @@ async function handle(method: string, p: Record<string, unknown>): Promise<unkno
         bus.dispatch({ type: 'layer.key', payload: { id: l.id, key: undefined } })
         return { off: true }
       }
-      await Promise.all([loadVideos(bus.getDocument()), loadImages(bus.getDocument())])
+      await Promise.all([loadVideos(bus.getDocument(), { ids: [l.id] }), loadImages(bus.getDocument())])
       let color = typeof p.color === 'string' ? p.color : l.key?.color
       if (!color) {
         // кадр видео приходит не сразу после загрузки: ждём до 4 с

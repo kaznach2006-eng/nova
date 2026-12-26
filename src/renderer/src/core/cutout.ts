@@ -37,7 +37,7 @@ export function targetOf(doc: NovaDocument, l: Layer, t: number): CutTarget | nu
 }
 
 async function jobOf(host: Layer, at: number, points: CutPoint[]): Promise<{ path: string; width: number; height: number; at: number; points: CutPoint[] }> {
-  await loadVideos(bus.getDocument())
+  await loadVideos(bus.getDocument(), { ids: [host.id] })
   const el = videoElement(host.id)
   const path = mediaPath(host.src)
   if (!el || !path) throw new Error('видео не читается')

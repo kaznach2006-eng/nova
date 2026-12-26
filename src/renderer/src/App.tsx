@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { bus } from './core/appBus'
 import { renderDocument, layerSize, layerHandles, computeAlign, computeAlignMany, placedLayer, type Pt, type AlignManyOp } from './core/renderer'
 import { foldOf, groupOf } from './core/place'
@@ -378,7 +378,7 @@ export function App(): JSX.Element {
     if (!ctx) return
     const seq = ++renderSeq.current
     loadImages(doc)
-      .then(() => loadVideos(doc))
+      .then(() => loadVideos(doc, { near: doc.time }))
       .then(async () => {
         const ready = playing || (await seekVideos(doc, doc.time)) // на паузе/скрабе — точный кадр видео
         if (seq < renderedSeq.current) return // пока ждали перемотку, нарисовали кадр новее
@@ -830,12 +830,98 @@ export function App(): JSX.Element {
 
   const selected = doc.layers.find((l) => l.id === selectedId) ?? null
   // сверху вниз — как на холсте, звук отдельной группой под картинкой
-  const topDown = [...doc.layers].reverse()
-  const panelLayers = [...topDown.filter((l) => l.kind !== 'audio' && !foldOf(doc.layers, l)), ...topDown.filter((l) => l.kind === 'audio')]
+  const panelLayers = useMemo(() => {
+    const topDown = [...doc.layers].reverse()
+    return [...topDown.filter((l) => l.kind !== 'audio' && !foldOf(doc.layers, l)), ...topDown.filter((l) => l.kind === 'audio')]
+  }, [doc.layers])
   // «В кадре»: только то, что видно под плейхедом; выбранный слой из списка не пропадает
   const listLayers = onlyNow
     ? panelLayers.filter((l) => l.id === selectedId || (doc.time >= (l.inPoint ?? 0) - 1e-6 && doc.time < (l.outPoint ?? doc.duration)))
     : panelLayers
+  // строки списка не зависят от плейхеда (кроме режима «В кадре»), поэтому при просмотре не пересобираются
+  const layerRows = useMemo(
+    () =>
+      listLayers.map((l) => (
+                    <li
+                      key={l.id}
+                      className={`k-${l.air ? 'air' : l.kind} ${l.id === selectedId ? 'selected' : multi.includes(l.id) ? 'selected also' : ''} ${l.visible === false || l.muted ? 'off' : ''}`}
+                      onClick={(e) => {
+                        if (e.ctrlKey || e.metaKey) toggleMulti(l.id)
+                        else if (e.shiftKey) rangeMulti(l.id, panelLayers)
+                        else selectLayer(l.id)
+                      }}
+                    >
+                      {l.kind === 'audio' ? (
+                        <button
+                          className={`eye ${l.muted ? 'off' : ''}`}
+                          title={l.muted ? 'Включить звук' : 'Выключить звук'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            bus.dispatch({ type: 'layer.audio', payload: { id: l.id, muted: !l.muted } })
+                          }}
+                        >
+                          <Icon name={l.muted ? 'volume-off' : 'volume'} size={14} />
+                        </button>
+                      ) : (
+                        <button
+                          className={`eye ${l.visible === false ? 'off' : ''}`}
+                          title={l.visible === false ? 'Показать слой' : 'Скрыть слой'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            bus.dispatch({ type: 'layer.visible', payload: { id: l.id, visible: l.visible === false } })
+                          }}
+                        >
+                          <Icon name={l.visible === false ? 'eye-off' : 'eye'} size={14} />
+                        </button>
+                      )}
+                      <span className="kind-glyph" title={l.kind}>
+                        <Icon name={layerIcon(l)} size={14} />
+                      </span>
+                      {renamingId === l.id ? (
+                        <input
+                          className="rename-input"
+                          autoFocus
+                          defaultValue={l.name}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim()
+                            if (v) bus.dispatch({ type: 'layer.rename', payload: { id: l.id, name: v } })
+                            setRenamingId(null)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                            else if (e.key === 'Escape') setRenamingId(null)
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className="layer-name"
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            setRenamingId(l.id)
+                          }}
+                        >
+                          {shownName(l)}
+                        </span>
+                      )}
+                      {l.kind === 'null' && doc.layers.some((o) => o.parent === l.id) && (
+                        <button
+                          className="fold"
+                          title={l.folded ? 'Показать слои связки' : 'Свернуть слои связки в одну строку'}
+                          aria-expanded={!l.folded}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            bus.dispatch({ type: 'layer.motion', payload: { id: l.id, folded: l.folded ? undefined : true } })
+                          }}
+                        >
+                          {doc.layers.filter((o) => o.parent === l.id).length}
+                          <Icon name={l.folded ? 'down' : 'up'} size={12} />
+                        </button>
+                      )}
+                    </li>
+                  )),
+    [onlyNow ? listLayers.map((l) => l.id).join() : panelLayers, doc.layers, selectedId, multi, renamingId]
+  )
   const canStack = !!selected && !selected.trackClip && selected.kind !== 'audio' // у монтажа и звука порядка наложения нет
   const sampled = selected ? sampleLayer(selected, doc.time) : null
 
@@ -1942,85 +2028,7 @@ export function App(): JSX.Element {
           </div>
           {listLayers.length === 0 && <div className="layers-empty">{panelLayers.length ? 'Под плейхедом ничего нет' : 'Здесь появятся клипы, титры и звук'}</div>}
           <ul className="layers">
-            {listLayers.map((l) => (
-              <li
-                key={l.id}
-                className={`k-${l.air ? 'air' : l.kind} ${l.id === selectedId ? 'selected' : multi.includes(l.id) ? 'selected also' : ''} ${l.visible === false || l.muted ? 'off' : ''}`}
-                onClick={(e) => {
-                  if (e.ctrlKey || e.metaKey) toggleMulti(l.id)
-                  else if (e.shiftKey) rangeMulti(l.id, panelLayers)
-                  else selectLayer(l.id)
-                }}
-              >
-                {l.kind === 'audio' ? (
-                  <button
-                    className={`eye ${l.muted ? 'off' : ''}`}
-                    title={l.muted ? 'Включить звук' : 'Выключить звук'}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      bus.dispatch({ type: 'layer.audio', payload: { id: l.id, muted: !l.muted } })
-                    }}
-                  >
-                    <Icon name={l.muted ? 'volume-off' : 'volume'} size={14} />
-                  </button>
-                ) : (
-                  <button
-                    className={`eye ${l.visible === false ? 'off' : ''}`}
-                    title={l.visible === false ? 'Показать слой' : 'Скрыть слой'}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      bus.dispatch({ type: 'layer.visible', payload: { id: l.id, visible: l.visible === false } })
-                    }}
-                  >
-                    <Icon name={l.visible === false ? 'eye-off' : 'eye'} size={14} />
-                  </button>
-                )}
-                <span className="kind-glyph" title={l.kind}>
-                  <Icon name={layerIcon(l)} size={14} />
-                </span>
-                {renamingId === l.id ? (
-                  <input
-                    className="rename-input"
-                    autoFocus
-                    defaultValue={l.name}
-                    onClick={(e) => e.stopPropagation()}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim()
-                      if (v) bus.dispatch({ type: 'layer.rename', payload: { id: l.id, name: v } })
-                      setRenamingId(null)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                      else if (e.key === 'Escape') setRenamingId(null)
-                    }}
-                  />
-                ) : (
-                  <span
-                    className="layer-name"
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      setRenamingId(l.id)
-                    }}
-                  >
-                    {shownName(l)}
-                  </span>
-                )}
-                {l.kind === 'null' && doc.layers.some((o) => o.parent === l.id) && (
-                  <button
-                    className="fold"
-                    title={l.folded ? 'Показать слои связки' : 'Свернуть слои связки в одну строку'}
-                    aria-expanded={!l.folded}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      bus.dispatch({ type: 'layer.motion', payload: { id: l.id, folded: l.folded ? undefined : true } })
-                    }}
-                  >
-                    {doc.layers.filter((o) => o.parent === l.id).length}
-                    <Icon name={l.folded ? 'down' : 'up'} size={12} />
-                  </button>
-                )}
-              </li>
-            ))}
+            {layerRows}
           </ul>
           </section>
           <div className="side-split" onMouseDown={dragSide} onDoubleClick={() => setSideShare(0.4)} title="Тащи, чтобы изменить высоту списка слоёв" />

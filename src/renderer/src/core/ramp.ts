@@ -36,7 +36,7 @@ export async function setRamp(id: string, want: { preset?: string; points?: unkn
   const original = l.ramp?.src ?? l.src
   const path = mediaPath(original)
   if (!path) throw new Error('файл клипа не найден на диске')
-  await loadVideos(bus.getDocument())
+  await loadVideos(bus.getDocument(), { ids: [l.id] })
   const el = videoElement(l.id)
   const [a, b] = spanOf(l, bus.getDocument().duration)
   const length = l.ramp?.length ?? l.vduration ?? (el && Number.isFinite(el.duration) ? el.duration : 0)

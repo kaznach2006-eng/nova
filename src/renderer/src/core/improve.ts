@@ -23,7 +23,7 @@ export async function improveClip(id: string, opts: { stab: boolean; denoise: bo
   if (!window.novaEnhance) throw new Error('это работает только в приложении Nova')
   // считаем от исходной записи, а не от прошлого улучшения
   const orig = l.improved ? { src: l.improved.src, length: l.improved.length, trim: (l.trim ?? 0) + l.improved.from } : { src: l.src as string, length: l.vduration, trim: l.trim ?? 0 }
-  await loadVideos(bus.getDocument())
+  await loadVideos(bus.getDocument(), { ids: [l.id] })
   l = find()!
   const el = videoElement(l.id)
   const length = l.improved ? orig.length : el && Number.isFinite(el.duration) ? el.duration : l.vduration

@@ -5,7 +5,7 @@ import { fxChain } from './voicefx'
 import { NovaDocument } from './document'
 import { renderDocument } from './renderer'
 import { loadImages } from './images'
-import { loadVideos, seekVideos } from './video'
+import { holdVideos, loadVideos, seekVideos } from './video'
 import { hasSound } from './audio'
 import { ShotReader } from './shots'
 import { limitPeaks } from './limiter'
@@ -262,6 +262,15 @@ export async function exportNative(
   codec: 'h264' | 'hevc',
   opts: Mp4Options = {}
 ): Promise<{ size: number; audio: boolean }> {
+  const free = holdVideos()
+  try {
+    return await encodeNative(source, codec, opts)
+  } finally {
+    free()
+  }
+}
+
+async function encodeNative(source: NovaDocument, codec: 'h264' | 'hevc', opts: Mp4Options): Promise<{ size: number; audio: boolean }> {
   const api = window.novaExport
   if (!api) throw new Error('экспорт через ffmpeg доступен только в приложении')
   const width = even(opts.width ?? source.width)
@@ -304,6 +313,15 @@ function interleave(buffer: AudioBuffer): NativeAudio {
 
 // Экспорт встроенным кодером Chromium. Возвращает MP4 (H.264 + при наличии слышимого видео — AAC-звук).
 export async function exportMp4(source: NovaDocument, opts: Mp4Options = {}): Promise<Mp4Result> {
+  const free = holdVideos()
+  try {
+    return await encodeMp4(source, opts)
+  } finally {
+    free()
+  }
+}
+
+async function encodeMp4(source: NovaDocument, opts: Mp4Options): Promise<Mp4Result> {
   if (!mp4Supported()) throw new Error('WebCodecs VideoEncoder недоступен в этой среде')
   const fps = opts.fps ?? 30
   const width = even(opts.width ?? source.width)

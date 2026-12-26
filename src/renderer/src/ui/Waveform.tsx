@@ -6,6 +6,9 @@ import type { Layer } from '../core/document'
 import { duckAt } from '../core/duck'
 import { peaksOf, PEAK_RATE, type Peaks } from '../core/waveform'
 
+// Холсты дорожек рисуются один раз. На видеокарте каждый стал бы отдельным слоем, и сотни их тормозили бы просмотр.
+export const SOFT: CanvasRenderingContext2DSettings = { willReadFrequently: true }
+
 export function Waveform(props: {
   src: string
   track?: number // звуковая дорожка файла
@@ -32,7 +35,7 @@ export function Waveform(props: {
   const width = Math.max(0, Math.ceil(right - left))
   useEffect(() => {
     const c = ref.current
-    const g = c?.getContext('2d')
+    const g = c?.getContext('2d', SOFT)
     if (!c || !g || !peaks || !width) return
     const dpr = window.devicePixelRatio || 1
     const h = c.clientHeight

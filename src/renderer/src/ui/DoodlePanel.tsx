@@ -33,7 +33,7 @@ export function DoodlePanel(props: { layer: Layer & { doodle: Doodle }; onPrevie
       <div className="fit-row fit-modes" role="group" aria-label="Какая пометка">
         {KINDS.map((k) => (
           <button key={k} type="button" className="spd-chip" title={DOODLE_LOOK[k].hint} aria-pressed={doodle.kind === k} onClick={() => set({ kind: k })}>
-            {DOODLE_LOOK[k].name}
+            {k === 'light' ? 'Световая' : DOODLE_LOOK[k].name}
           </button>
         ))}
       </div>
