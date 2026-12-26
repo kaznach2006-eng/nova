@@ -55,7 +55,7 @@ export function Pult(p: {
         <button className="pbtn" onClick={() => step(1)} title="Кадр вперёд (→)" aria-label="Кадр вперёд">
           <Icon name="frame-next" size={16} />
         </button>
-        <button className="pbtn" onClick={() => p.onLoop(!p.loop)} aria-pressed={p.loop} title={p.loop ? 'Повтор включён' : 'Повтор выключен'} aria-label="Повтор">
+        <button className="pbtn loop-btn" onClick={() => p.onLoop(!p.loop)} aria-pressed={p.loop} title={p.loop ? 'Повтор включён' : 'Повтор выключен'} aria-label="Повтор">
           <Icon name="loop" size={16} />
         </button>
       </div>
@@ -73,7 +73,7 @@ export function Pult(p: {
         <button className="pbtn zoom-step" title="Отдалить кадр (Ctrl+колесо)" aria-label="Отдалить кадр" onClick={() => p.onZoom(1 / 1.25)}>
           <Icon name="minus" size={14} />
         </button>
-        <button className="pbtn" title="Показать 1:1" onClick={p.onFull}>
+        <button className="pbtn zoom-val" title="Показать 1:1" onClick={p.onFull}>
           {Math.round(p.zoom * 100)}%
         </button>
         <button className="pbtn zoom-step" title="Приблизить кадр (Ctrl+колесо)" aria-label="Приблизить кадр" onClick={() => p.onZoom(1.25)}>
