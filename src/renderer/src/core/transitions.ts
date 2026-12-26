@@ -21,6 +21,7 @@ export type TransitionType =
   | 'split'
   | 'burn'
   | 'roll'
+  | 'snow'
 
 // Куда движется картинка (для направленных переходов)
 export type TransitionDir = 'left' | 'right' | 'up' | 'down'
@@ -53,7 +54,8 @@ export const TRANSITIONS: TransitionInfo[] = [
   { id: 'glitch', name: 'Глитч' },
   { id: 'split', name: 'Негатив' },
   { id: 'burn', name: 'Засветка' },
-  { id: 'roll', name: 'Срыв плёнки' }
+  { id: 'roll', name: 'Срыв плёнки' },
+  { id: 'snow', name: 'Снежная пелена', directional: true }
 ]
 
 export const TRANSITION_DIRS: TransitionDir[] = ['left', 'right', 'up', 'down']
@@ -361,6 +363,71 @@ function drawRoll(ctx: CanvasRenderingContext2D, a: HTMLCanvasElement, b: HTMLCa
   ctx.restore()
 }
 
+// Метель налетает на камеру: хлопья летят по ветру, в середине всё белое, под пеленой меняется клип
+const FLAKES = 420
+let flake: HTMLCanvasElement | null = null
+function flakeSprite(): HTMLCanvasElement {
+  if (flake) return flake
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d') as CanvasRenderingContext2D
+  const f = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  for (const [at, a] of [[0, 1], [0.28, 0.85], [0.6, 0.28], [1, 0]]) f.addColorStop(at, `rgba(246,250,255,${a})`)
+  g.fillStyle = f
+  g.fillRect(0, 0, 64, 64)
+  return (flake = c)
+}
+function drawSnow(ctx: CanvasRenderingContext2D, a: HTMLCanvasElement, b: HTMLCanvasElement, w: number, h: number, p: number, dx: number, dy: number): void {
+  const storm = Math.sin(p * Math.PI)
+  const m = clamp01((p - 0.44) / 0.12)
+  // кадр чуть сносит ветром и он холодеет
+  const c = resetTmp(w, h)
+  mix(c, a, b, m)
+  ctx.save()
+  ctx.filter = `saturate(${(1 - storm * 0.55).toFixed(3)}) brightness(${(1 + storm * 0.25).toFixed(3)})`
+  scaleAt(ctx, w, h, 1 + storm * 0.05)
+  ctx.translate(dx * storm * w * 0.012, dy * storm * h * 0.012)
+  ctx.drawImage(tmp, 0, 0)
+  ctx.restore()
+  const sprite = flakeSprite()
+  const side = Math.max(w, h)
+  const wrap = (v: number, len: number, pad: number): number => ((((v + pad) % (len + pad * 2)) + len + pad * 2) % (len + pad * 2)) - pad
+  // ветер дует по направлению перехода и всегда немного вниз
+  const [vx, vy] = [dx || 0.25, dy || 0.3]
+  const turn = Math.atan2(vy, vx)
+  ctx.save()
+  // клубы пелены: крупные мягкие пятна
+  for (let i = 0; i < 16; i++) {
+    const r = side * (0.45 + rnd(i + 900) * 0.4)
+    const run = p * (1.1 + rnd(i + 40) * 0.7)
+    const x = wrap(rnd(i + 1) * w + vx * run * side, w, r * 0.6)
+    const y = wrap(rnd(i + 60) * h + vy * run * side, h, r * 0.6)
+    ctx.globalAlpha = clamp01(storm * 1.25 - rnd(i + 200) * 0.45) * 0.55
+    ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2)
+  }
+  ctx.globalAlpha = clamp01((storm - 0.35) / 0.6) ** 1.6 * 0.97
+  ctx.fillStyle = '#eef4fb'
+  ctx.fillRect(0, 0, w, h)
+  // хлопья: ближние крупнее, быстрее и вытянуты по ветру
+  for (let i = 0; i < FLAKES; i++) {
+    const near = rnd(i + 3000) ** 3
+    const born = rnd(i + 5000) * 0.85
+    const seen = clamp01((storm - born) / 0.15)
+    if (seen <= 0) continue
+    const r = side * (0.0022 + near * 0.016)
+    const run = p * (0.7 + near * 2.4)
+    const x = wrap(rnd(i + 7000) * w + vx * run * side + Math.sin(p * 9 + i) * r * 2, w, r * 6)
+    const y = wrap(rnd(i + 9000) * h + vy * run * side + Math.cos(p * 7 + i * 2) * r * 2, h, r * 6)
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(turn)
+    ctx.globalAlpha = seen * (0.95 - near * 0.4)
+    ctx.drawImage(sprite, -r * (1.6 + near * 2.2), -r, r * (3.2 + near * 4.4), r * 2)
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
 // Отрисовать кадр перехода на ctx (ctx должен быть чистым — рисуем в изоляции).
 export function drawTransition(
   ctx: CanvasRenderingContext2D,
@@ -541,6 +608,8 @@ export function drawTransition(
       return drawBurn(ctx, a, b, w, h, p)
     case 'roll':
       return drawRoll(ctx, a, b, w, h, p)
+    case 'snow':
+      return drawSnow(ctx, a, b, w, h, p, dx, dy)
     case 'dissolve':
     default:
       mix(ctx, a, b, p)

@@ -61,6 +61,7 @@ const NAMES: Record<string, string> = {
   'layer.visible': 'Видимость',
   'layer.voicefx': 'Эффект голоса',
   'layer.zoom': 'Наезд',
+  'layer.spot': 'Наезд в место',
   'mark.add': 'Метка',
   'mark.clear': 'Метки убраны',
   'mark.edit': 'Метка',

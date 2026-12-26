@@ -40,7 +40,9 @@ import { PausePanel } from './ui/PausePanel'
 import { VoicePanel } from './ui/VoicePanel'
 import { freezeFrame } from './core/freeze'
 import { FitPanel } from './ui/FitPanel'
-import { ZoomPanel } from './ui/ZoomPanel'
+import { ZoomPanel, type SpotStay } from './ui/ZoomPanel'
+import { SpotPicker, type SpotPick } from './ui/SpotPicker'
+import { VoiceOver } from './ui/VoiceOver'
 import { LookPanel } from './ui/LookPanel'
 import { BeatPanel } from './ui/BeatPanel'
 import { AirPanel } from './ui/AirPanel'
@@ -82,6 +84,7 @@ import { drawSafeZones } from './core/safezone'
 import { autoColor, autoColorAll } from './core/autocolor'
 import { HotkeysDialog } from './ui/HotkeysDialog'
 import { DOODLE_DEFAULT } from './core/doodle'
+import { SPOT } from './core/zoom'
 import { stageText, useScene3d } from './core/scene3d'
 import { TransitionPanel } from './ui/TransitionPanel'
 import { LibraryPanel } from './ui/LibraryPanel'
@@ -206,6 +209,8 @@ export function App(): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const voidRef = useRef<HTMLDivElement>(null)
   const didInit = useRef(false)
+  const [voicing, setVoicing] = useState(false) // открыта запись озвучки
+  const [aim, setAim] = useState<{ id: string; stay: SpotStay } | null>(null) // выбирают место на кадре, куда подъедет камера
   const [safe, setSafe] = useState(() => localStorage.getItem('nova.safeZones') === '1') // показать зоны интерфейса площадок
   const [zoom, setZoom] = useState<number | 'fit'>('fit') // 'fit' = вписать, число = масштаб 1:1*z
   const [doc, setDoc] = useState<NovaDocument>(bus.getDocument())
@@ -699,6 +704,9 @@ export function App(): JSX.Element {
         if (e.shiftKey) bus.redo()
         else bus.undo()
         e.preventDefault()
+      } else if (mod && e.code === 'KeyY') {
+        bus.redo()
+        e.preventDefault()
       } else if (mod && e.code === 'KeyS') {
         void saveProject(e.shiftKey)
         e.preventDefault()
@@ -977,6 +985,15 @@ export function App(): JSX.Element {
       playUntil.current = Math.min(bus.getDocument().duration, to)
       setPlaying(true)
     }, 0)
+  }
+  // Наезд в выбранное место: ставим с бегунка и сразу показываем, что вышло
+  function aimSpot(p: SpotPick): void {
+    if (!aim) return
+    setAim(null)
+    const before = bus.getDocument()
+    bus.dispatch({ type: 'layer.spot', payload: { id: aim.id, x: Math.round(p.x), y: Math.round(p.y), box: p.box, light: !!p.box, ...aim.stay } })
+    if (bus.getDocument() === before) return
+    playPart(before.time - 0.3, before.time + SPOT.sec * (aim.stay.back ? 2 : 1) + aim.stay.hold + 0.4)
   }
   // Показать стык: отъехать чуть назад и проиграть переход
   function playJoint(id: string): void {
@@ -1650,7 +1667,7 @@ export function App(): JSX.Element {
         <button className="btn icon-btn" onClick={() => bus.undo()} title="Отменить (Ctrl+Z)">
           <Icon name="undo" size={15} />
         </button>
-        <button className="btn icon-btn" onClick={() => bus.redo()} title="Повторить (Ctrl+Shift+Z)">
+        <button className="btn icon-btn" onClick={() => bus.redo()} title="Повторить (Ctrl+Shift+Z или Ctrl+Y)">
           <Icon name="redo" size={15} />
         </button>
         <HistoryButton />
@@ -1733,6 +1750,7 @@ export function App(): JSX.Element {
               name: 'Звук',
               items: [
                 { icon: 'music', name: 'Музыка или голос', hint: 'Файл с диска на свою дорожку', kind: 'audio', onPick: () => pickFiles(ACCEPT.audio, 'over') },
+                { icon: 'mic', name: 'Записать озвучку', hint: 'С микрофона под ролик, с места бегунка', kind: 'audio', onPick: () => setVoicing(true) },
                 { icon: 'library', name: 'Из библиотеки', hint: 'Удары, вжухи, музыка, засветки', kind: 'audio', onPick: () => setLibrary(true) }
               ]
             },
@@ -1838,7 +1856,26 @@ export function App(): JSX.Element {
             onMouseDown={onCanvasMouseDown}
             onMouseMove={onCanvasHover}
           />
+          {aim && aim.id === selectedId && !playing && canvasRef.current && (
+            <SpotPicker canvas={canvasRef.current} width={doc.width} height={doc.height} onPick={aimSpot} onClose={() => setAim(null)} />
+          )}
         </div>
+        {voicing && (
+          <VoiceOver
+            playing={playing}
+            onPlay={() => {
+              playUntil.current = bus.getDocument().duration // даже при включённом повторе ролик идёт один раз
+              setPlaying(true)
+            }}
+            onStop={() => setPlaying(false)}
+            onDone={(id, text) => {
+              setVoicing(false)
+              if (id) selectLayer(id)
+              showToast(text)
+            }}
+            onClose={() => setVoicing(false)}
+          />
+        )}
         <Pult
           time={doc.time}
           duration={doc.duration}
@@ -2324,7 +2361,17 @@ export function App(): JSX.Element {
                     <FitPanel layer={selected} />
                     {selected.trackClip && <ReframeButton layer={selected} onDone={showToast} />}
                     <div className="sep">Камера</div>
-                    <ZoomPanel layer={selected} />
+                    <ZoomPanel
+                      layer={selected}
+                      aiming={aim?.id === selected.id}
+                      onAim={(stay) => {
+                        setPlaying(false)
+                        const [a, b] = [selected.inPoint ?? 0, selected.outPoint ?? doc.duration]
+                        // бегунок стоит не на этом клипе: показываем его начало, иначе место не разглядеть
+                        if (doc.time < a || doc.time > b - 0.3) bus.apply({ type: 'time.set', payload: { t: a } })
+                        setAim(aim?.id === selected.id ? null : { id: selected.id, stay })
+                      }}
+                    />
                   </>
                 )}
                 {(selected.kind === 'video' || (canStandBehind(selected) && !selected.air && !selected.censor)) && <CutoutPanel layer={selected} time={doc.time} />}

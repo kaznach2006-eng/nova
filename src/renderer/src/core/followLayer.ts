@@ -33,7 +33,7 @@ export async function followUnder(
   const { w, h } = layerSize(here)
   // кольцо и крестик сами показывают предмет: образец берётся изнутри них, а не квадрат в треть кадра
   // (иначе мелкий предмет рядом с крупным — птица у лица — уплывает на крупный)
-  const inner = l.doodle && ['circle', 'cross', 'check'].includes(l.doodle.kind) ? Math.min(w, h) * Math.abs(here.scale || 1) * 0.75 : 0
+  const inner = l.doodle && ['circle', 'cross', 'check', 'light'].includes(l.doodle.kind) ? Math.min(w, h) * Math.abs(here.scale || 1) * 0.75 : 0
   const res = await trackPoint(sampleLayer(video, at), here.x, here.y, at, from, to, onProgress, cancelled, inner)
   // слой целиком в кадре: у субтитров по слову ширина — самое длинное слово, то есть ширина строки
   const hw = ((l.kind === 'captions' ? l.width ?? w : w) * Math.abs(here.scale || 1)) / 2

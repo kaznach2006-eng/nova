@@ -71,6 +71,8 @@ export type IconName =
   | 'keyboard'
   | 'history'
   | 'stash'
+  | 'aim'
+  | 'mic'
   | 'censor'
   | 'textcut'
   | 'emoji'
@@ -257,6 +259,8 @@ const PATHS: Record<IconName, JSX.Element> = {
   ),
   emoji: <path d="M8 2.3 A5.7 5.7 0 1 0 8 13.7 A5.7 5.7 0 1 0 8 2.3 Z M5.4 9.3 Q8 12 10.6 9.3 M6 6.4 H6.2 M9.8 6.4 H10" />,
   textcut: <path d="M2.5 4.5 H13.5 M2.5 7.5 H13.5 M2.5 10.5 H7 M9.8 9.6 L13.6 13.4 M13.6 9.6 L9.8 13.4" />,
+  mic: <path d="M8 2 A2 2 0 0 1 10 4 V7.5 A2 2 0 0 1 6 7.5 V4 A2 2 0 0 1 8 2 Z M3.8 7.5 A4.2 4.2 0 0 0 12.2 7.5 M8 11.7 V14 M5.8 14 H10.2" />,
+  aim: <path d="M2.5 5 V2.5 H5 M11 2.5 H13.5 V5 M13.5 11 V13.5 H11 M5 13.5 H2.5 V11 M8 5.6 V10.4 M5.6 8 H10.4" />,
   censor: <path d="M2.5 4.5 H13.5 V11.5 H2.5 Z M2.5 8 H13.5 M6.2 4.5 V11.5 M9.8 4.5 V11.5" />,
   stash: <path d="M4 2.5 H12 A1 1 0 0 1 13 3.5 V13.5 L8 10.5 L3 13.5 V3.5 A1 1 0 0 1 4 2.5 Z" />,
   history: <path d="M2.6 8 A5.4 5.4 0 1 0 4.2 4.2 M2.4 2.6 V4.8 H4.6 M8 5 V8 L10 9.4" />,

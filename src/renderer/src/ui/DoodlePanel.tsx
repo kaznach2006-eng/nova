@@ -1,6 +1,6 @@
 // Инспектор пометки от руки: вид, мел или маркер, толщина, скорость руки, цвет.
 import { bus } from '../core/appBus'
-import { DOODLE_COLOR, DOODLE_DEFAULT, DOODLE_LOOK, DOODLE_RANGE, type Doodle, type DoodleInk, type DoodleKind } from '../core/doodle'
+import { doodleColor, DOODLE_DEFAULT, DOODLE_LOOK, DOODLE_RANGE, type Doodle, type DoodleInk, type DoodleKind } from '../core/doodle'
 import type { Layer } from '../core/document'
 import { Icon } from './Icon'
 
@@ -37,13 +37,15 @@ export function DoodlePanel(props: { layer: Layer & { doodle: Doodle }; onPrevie
           </button>
         ))}
       </div>
-      <div className="fit-row fit-modes" role="group" aria-label="Чем нарисовано">
-        {INKS.map((k) => (
-          <button key={k.id} type="button" className="spd-chip" title={k.title} aria-pressed={(doodle.ink ?? DOODLE_DEFAULT.ink) === k.id} onClick={() => set({ ink: k.id })}>
-            {k.name}
-          </button>
-        ))}
-      </div>
+      {doodle.kind !== 'light' && (
+        <div className="fit-row fit-modes" role="group" aria-label="Чем нарисовано">
+          {INKS.map((k) => (
+            <button key={k.id} type="button" className="spd-chip" title={k.title} aria-pressed={(doodle.ink ?? DOODLE_DEFAULT.ink) === k.id} onClick={() => set({ ink: k.id })}>
+              {k.name}
+            </button>
+          ))}
+        </div>
+      )}
       {ROWS.map(({ key, name, title }) => {
         const v = doodle[key] ?? DOODLE_DEFAULT[key]
         const [min, max] = DOODLE_RANGE[key]
@@ -70,12 +72,14 @@ export function DoodlePanel(props: { layer: Layer & { doodle: Doodle }; onPrevie
       })}
       <label className="field">
         <span className="field-wide">Цвет</span>
-        <input type="color" value={color ?? DOODLE_COLOR} onChange={(e) => bus.dispatch({ type: 'layer.text', payload: { id, color: e.target.value } })} />
+        <input type="color" value={color ?? doodleColor(doodle.kind)} onChange={(e) => bus.dispatch({ type: 'layer.text', payload: { id, color: e.target.value } })} />
       </label>
       <div className="fit-row fit-modes doodle-acts">
-        <button type="button" className="spd-chip" title="Другой почерк той же пометки" onClick={() => set({ seed: (doodle.seed ?? DOODLE_DEFAULT.seed) + 1 })}>
-          Другой почерк
-        </button>
+        {doodle.kind !== 'light' && (
+          <button type="button" className="spd-chip" title="Другой почерк той же пометки" onClick={() => set({ seed: (doodle.seed ?? DOODLE_DEFAULT.seed) + 1 })}>
+            Другой почерк
+          </button>
+        )}
         <button type="button" className="spd-chip" title="Проиграть, как рисуется пометка" onClick={props.onPreview}>
           <Icon name="play" size={11} />
           Показать

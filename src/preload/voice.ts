@@ -4,7 +4,7 @@ import { ipcRenderer } from 'electron'
 import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { existsSync } from 'fs'
-import { mkdir, rename, rm } from 'fs/promises'
+import { mkdir, rename, rm, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { FFMPEG } from './ffmpeg'
 
@@ -45,5 +45,27 @@ async function loudness(path: string, track: number, from: number, to: number): 
   return Number.isFinite(v) && v > -70 ? v : null
 }
 
-export const novaVoice = { clean, loudness }
+// Озвучка с микрофона: из записи браузера (webm) делаем обычный WAV в «Видео/Озвучка Nova».
+// skip — секунды до того, как пошёл ролик; их отрезаем, чтобы голос встал ровно на своё место.
+async function saveTake(data: ArrayBuffer, skip: number): Promise<{ path: string; length: number; peak: number | null }> {
+  const dir = (await ipcRenderer.invoke('nova:voice-dir')) as string
+  await mkdir(dir, { recursive: true })
+  const d = new Date()
+  const two = (n: number): string => String(n).padStart(2, '0')
+  const base = `Озвучка ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`
+  let out = join(dir, `${base}.wav`)
+  for (let i = 2; existsSync(out); i++) out = join(dir, `${base} (${i}).wav`)
+  const raw = out.replace(/\.wav$/, '.webm')
+  await writeFile(raw, Buffer.from(data))
+  // если перекодировать не вышло, исходная запись остаётся рядом: дубль не пропадёт
+  const log = await run(['-hide_banner', '-nostats', '-y', '-i', raw, '-ss', Math.max(0, skip).toFixed(3), '-af', 'volumedetect', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', out]).catch((e: Error) => {
+    throw new Error(`${e.message}. Запись сохранена: ${raw}`)
+  })
+  await rm(raw, { force: true })
+  const bytes = (await stat(out)).size - 78 // заголовок WAV от ffmpeg; дальше по 2 байта на отсчёт
+  const peak = /max_volume:\s*(-?[\d.]+)/.exec(log)?.[1]
+  return { path: out, length: Math.max(0, bytes / 96000), peak: peak === undefined ? null : Number(peak) }
+}
+
+export const novaVoice = { clean, loudness, saveTake }
 export type NovaVoiceApi = typeof novaVoice

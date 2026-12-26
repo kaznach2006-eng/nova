@@ -5,7 +5,7 @@
 import { chalk, type Pt, type Stroke } from './chalk'
 import type { Layer } from './document'
 
-export type DoodleKind = 'circle' | 'arrow' | 'underline' | 'cross' | 'check' | 'rays' | 'frame'
+export type DoodleKind = 'circle' | 'arrow' | 'underline' | 'cross' | 'check' | 'rays' | 'frame' | 'light'
 export type DoodleInk = 'chalk' | 'marker'
 export interface Doodle {
   kind: DoodleKind
@@ -17,6 +17,8 @@ export interface Doodle {
 export const DOODLE_DEFAULT = { ink: 'chalk' as DoodleInk, size: 1, draw: 0.6, seed: 1 }
 export const DOODLE_RANGE = { size: [0.3, 3], draw: [0.1, 3] } as const
 export const DOODLE_COLOR = '#ffd23f'
+export const LIGHT_COLOR = '#7cc8ff'
+export const doodleColor = (k: DoodleKind): string => (k === 'light' ? LIGHT_COLOR : DOODLE_COLOR)
 
 // box — ширина и высота пометки в долях меньшей стороны кадра
 export const DOODLE_LOOK: Record<DoodleKind, { name: string; hint: string; box: [number, number] }> = {
@@ -26,7 +28,8 @@ export const DOODLE_LOOK: Record<DoodleKind, { name: string; hint: string; box: 
   cross: { name: 'Крестик', hint: 'Зачеркнуть: два штриха накрест', box: [0.3, 0.3] },
   check: { name: 'Галочка', hint: 'Отметка «да»', box: [0.3, 0.24] },
   rays: { name: 'Лучики', hint: 'Короткие штрихи вокруг: «смотри сюда»', box: [0.5, 0.34] },
-  frame: { name: 'Рамка', hint: 'Скруглённая рамка пунктиром вокруг подписи или предмета', box: [0.62, 0.3] }
+  frame: { name: 'Рамка', hint: 'Скруглённая рамка пунктиром вокруг подписи или предмета', box: [0.62, 0.3] },
+  light: { name: 'Световая рамка', hint: 'По рамке бежит огонёк: показать кнопку или строку в меню', box: [0.5, 0.26] }
 }
 
 export function cleanDoodle(d: Doodle): Doodle {
@@ -56,6 +59,38 @@ function bend(a: Pt, c: Pt, b: Pt, n: number): Pt[] {
     const [u, v, w] = [(1 - t) ** 2, 2 * t * (1 - t), t * t]
     return [a[0] * u + c[0] * v + b[0] * w, a[1] * u + c[1] * v + b[1] * w] as Pt
   })
+}
+
+// Скруглённый прямоугольник: длина контура и точка на нём по длине пути s, по часовой от середины левого края
+function ringOf(x0: number, y0: number, x1: number, y1: number, rad: number): { per: number; at: (s: number) => Pt } {
+  const cy = (y0 + y1) / 2
+  const [W, H] = [x1 - x0, y1 - y0]
+  const [long, tall] = [Math.max(0, W - 2 * rad), Math.max(0, H - 2 * rad)]
+  const arc = (Math.PI / 2) * rad
+  const turn = (cx: number, y: number, from: number) => (u: number): Pt => [cx + Math.cos(from + u / rad) * rad, y + Math.sin(from + u / rad) * rad]
+  const seg: Array<[number, (u: number) => Pt]> = [
+    [tall / 2, (u) => [x0, cy - u]],
+    [arc, turn(x0 + rad, y0 + rad, Math.PI)],
+    [long, (u) => [x0 + rad + u, y0]],
+    [arc, turn(x1 - rad, y0 + rad, -Math.PI / 2)],
+    [tall, (u) => [x1, y0 + rad + u]],
+    [arc, turn(x1 - rad, y1 - rad, 0)],
+    [long, (u) => [x1 - rad - u, y1]],
+    [arc, turn(x0 + rad, y1 - rad, Math.PI / 2)],
+    [tall / 2, (u) => [x0, y1 - rad - u]]
+  ]
+  const per = seg.reduce((a, [len]) => a + len, 0)
+  return {
+    per,
+    at: (s) => {
+      s = ((s % per) + per) % per
+      for (const [len, f] of seg) {
+        if (s <= len) return f(s)
+        s -= len
+      }
+      return [x0, cy]
+    }
+  }
 }
 
 // Штрихи пометки в рамке 0…w × 0…h; th — толщина линии
@@ -123,33 +158,13 @@ export function doodleStrokes(d: Doodle, w: number, h: number, th: number): Pt[]
         return bend(p(0), p(0.5), p(1), 6)
       })
     }
+    case 'light':
+      return [] // рисуется светом, а не штрихами: см. drawLight
     case 'frame': {
       // скруглённый прямоугольник пунктиром; обход по часовой от середины левого края,
       // каждый штрих чуть гуляет поперёк линии — рука, а не линейка
       const rad = Math.min(W, H) * 0.3
-      const sides = [H - 2 * rad, W - 2 * rad, H - 2 * rad, W - 2 * rad].map((v) => Math.max(0, v))
-      const arc = (Math.PI / 2) * rad
-      const per = sides.reduce((a, b) => a + b, 0) + arc * 4
-      // точка на контуре по длине пути s (0…per) от верха левого края вверх
-      const at = (s: number): Pt => {
-        s = ((s % per) + per) % per
-        const seg: Array<[number, (u: number) => Pt]> = [
-          [sides[0] / 2, (u) => [x0, cy - u]],
-          [arc, (u) => { const a = Math.PI + (u / rad); return [x0 + rad + Math.cos(a) * rad, y0 + rad + Math.sin(a) * rad] }],
-          [sides[1], (u) => [x0 + rad + u, y0]],
-          [arc, (u) => { const a = -Math.PI / 2 + u / rad; return [x1 - rad + Math.cos(a) * rad, y0 + rad + Math.sin(a) * rad] }],
-          [sides[2], (u) => [x1, y0 + rad + u]],
-          [arc, (u) => { const a = u / rad; return [x1 - rad + Math.cos(a) * rad, y1 - rad + Math.sin(a) * rad] }],
-          [sides[3], (u) => [x1 - rad - u, y1]],
-          [arc, (u) => { const a = Math.PI / 2 + u / rad; return [x0 + rad + Math.cos(a) * rad, y1 - rad + Math.sin(a) * rad] }],
-          [sides[0] / 2, (u) => [x0, y1 - rad - u]]
-        ]
-        for (const [len, f] of seg) {
-          if (s <= len) return f(s)
-          s -= len
-        }
-        return [x0, cy]
-      }
+      const { per, at } = ringOf(x0, y0, x1, y1, rad)
       const dash = th * 3.4
       const space = th * 2.3
       const n = Math.max(6, Math.round(per / (dash + space)))
@@ -220,6 +235,7 @@ export function drawDoodle(ctx: CanvasRenderingContext2D, l: Layer, w: number, h
   const age = l._age ?? Infinity
   if (age <= 0) return
   const th = doodleThickness(l, w, h)
+  if (d.kind === 'light') return drawLight(ctx, l, w, h, th * 0.42, age, d.draw)
   const strokes = doodleStrokes(d, w, h, th)
   const parts = doodleParts(strokes, age, d.draw)
   const color = /^#[0-9a-f]{6}$/i.test(l.color ?? '') ? (l.color as string) : DOODLE_COLOR
@@ -246,6 +262,62 @@ export function drawDoodle(ctx: CanvasRenderingContext2D, l: Layer, w: number, h
       const last = pts[pts.length - 1]
       ctx.lineTo(last[0], last[1])
       ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+// Световая рамка: тонкая линия загорается по контуру, потом по ней без конца бегут два огонька с хвостами
+const LAP = 2.8 // секунд на круг
+function drawLight(ctx: CanvasRenderingContext2D, l: Layer, w: number, h: number, th: number, age: number, draw: number): void {
+  const color = /^#[0-9a-f]{6}$/i.test(l.color ?? '') ? (l.color as string) : LIGHT_COLOR
+  const pad = th * 2
+  const rad = Math.max(1, Math.min(w, h) * 0.14)
+  const { per, at } = ringOf(pad, pad, Math.max(pad + 2, w - pad), Math.max(pad + 2, h - pad), Math.min(rad, (Math.min(w, h) - pad * 2) / 2 - 0.5))
+  const t = Number.isFinite(age) ? age : draw + 0.7 // миниатюра: рамка уже горит
+  const grown = 1 - (1 - Math.min(1, t / draw)) ** 3
+  const line = (from: number, to: number): void => {
+    const n = Math.max(2, Math.ceil(((to - from) / per) * 160))
+    ctx.beginPath()
+    for (let i = 0; i <= n; i++) ctx.lineTo(...at(from + ((to - from) * i) / n))
+  }
+  // свечение задаётся в пикселях холста, а не слоя: при наезде камеры оно растёт вместе с рамкой
+  const m = ctx.getTransform()
+  const px = Math.hypot(m.a, m.b)
+  const base = ctx.globalAlpha
+  ctx.save()
+  ctx.translate(-w / 2, -h / 2)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = color
+  ctx.shadowColor = color
+  // сама рамка: мягкий ореол и тонкая линия
+  const half = (per / 2) * grown
+  for (const [width, alpha, blur] of [[th * 2.4, 0.22, th * 7], [th * 0.8, 0.75, th * 2]]) {
+    ctx.lineWidth = width
+    ctx.globalAlpha = base * alpha
+    ctx.shadowBlur = blur * px
+    line(-half, half)
+    ctx.stroke()
+  }
+  // огоньки: хвост гаснет, голова белая
+  const run = (Math.max(0, t - draw * 0.5) / LAP) * per
+  const tail = per * 0.17
+  const power = Math.min(1, Math.max(0, (t - draw * 0.5) / 0.35))
+  if (power > 0) {
+    const n = 28
+    for (const shift of [0, per / 2]) {
+      const head = run + shift
+      // штрихи разной длины сходятся в голове: яркость копится к ней плавно, без бусин на стыках
+      for (let i = 0; i < n; i++) {
+        const k = i / (n - 1) // 0 — весь хвост, 1 — одна голова
+        ctx.globalAlpha = base * power * (0.05 + 0.2 * k)
+        ctx.lineWidth = th * (0.8 + 1.1 * k)
+        ctx.strokeStyle = k > 0.4 ? '#ffffff' : color
+        ctx.shadowBlur = i === n - 1 ? th * 9 * px : 0
+        line(head - tail * (1 - k) ** 1.5 - th * 0.5, head)
+        ctx.stroke()
+      }
     }
   }
   ctx.restore()

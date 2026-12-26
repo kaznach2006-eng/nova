@@ -22,10 +22,11 @@ import {
 import { presetById } from './presets'
 import { cleanLook, type Look } from './look'
 import { AIR_LOOK, cleanAir, type Air } from './air'
-import { cleanDoodle, DOODLE_COLOR, DOODLE_LOOK, doodleBox, type Doodle } from './doodle'
-import { zoomKeys, type ZoomKind } from './zoom'
+import { cleanDoodle, doodleColor, DOODLE_LOOK, doodleBox, type Doodle } from './doodle'
+import { spotKeys, withoutSpots, zoomKeys, type Spot, type ZoomKind } from './zoom'
 import { keepHot, TITLES, titleY, type TitleId, type TitleStyle } from './titles'
-import { cleanCrop } from './crop'
+import { cleanCrop, cropActive, cropBox } from './crop'
+import { layerSize } from './renderer'
 import { cleanSpeakers } from './speakers'
 import { hasHero, stageFit, stageUndo, type StageId } from './stage'
 import { canNestScene, getScene, layerOut } from './scenes'
@@ -167,6 +168,8 @@ export type Command =
   | { type: 'layer.reorder'; payload: { id: string; dir: 'up' | 'down' } }
   // Motion: ключевые кадры
   | { type: 'layer.zoom'; payload: { id: string; kind: ZoomKind; t?: number } } // наезд, отъезд, рывок в t
+  // наезд в место кадра (x, y) и обратно; light — вокруг места зажечь световую рамку
+  | { type: 'layer.spot'; payload: { id: string; t?: number; light?: boolean; color?: string } & Spot }
   | { type: 'key.set'; payload: { id: string; prop: AnimProp; t: number; v: number } }
   | { type: 'key.move'; payload: { id: string; prop: AnimProp; t: number; to: number } }
   | { type: 'key.remove'; payload: { id: string; prop: AnimProp; t: number } }
@@ -522,7 +525,7 @@ export function applyCommand(doc: NovaDocument, cmd: Command): NovaDocument {
         payload: {
           kind: 'solid',
           name: DOODLE_LOOK[clean.kind].name,
-          color: color ?? DOODLE_COLOR,
+          color: color ?? doodleColor(clean.kind),
           doodle: clean,
           x: x ?? doc.width / 2,
           y: y ?? doc.height / 2,
@@ -546,7 +549,8 @@ export function applyCommand(doc: NovaDocument, cmd: Command): NovaDocument {
           // другой вид: рамка под его пропорции (если высоту не задали), имя — если его не меняли руками
           const [bw, bh] = DOODLE_LOOK[next.kind].box
           const name = l.name === DOODLE_LOOK[l.doodle.kind].name ? DOODLE_LOOK[next.kind].name : l.name
-          return { ...l, doodle: next, name, width: w, height: box(height, Math.max(8, Math.round(((w ?? 100) * bh) / bw))) }
+          const color = l.color === doodleColor(l.doodle.kind) ? doodleColor(next.kind) : l.color
+          return { ...l, doodle: next, name, color, width: w, height: box(height, Math.max(8, Math.round(((w ?? 100) * bh) / bw))) }
         })
       }
     }
@@ -723,12 +727,32 @@ export function applyCommand(doc: NovaDocument, cmd: Command): NovaDocument {
         ...doc,
         layers: doc.layers.map((l) => {
           if (l.id !== id) return l
-          const { scale: _s, ...rest } = l.keys ?? {}
+          const { scale: _s, ...rest } = withoutSpots(l.keys) ?? {}
           void _s
           const scale = zoomKeys(doc, l, kind, t ?? doc.time)
           return { ...l, keys: scale ? { ...rest, scale } : rest }
         })
       }
+    }
+    case 'layer.spot': {
+      const { id, t, light, color, ...spot } = cmd.payload
+      const l = doc.layers.find((o) => o.id === id)
+      if (!l || !['video', 'image', 'scene'].includes(l.kind) || ![spot.x, spot.y].every(Number.isFinite)) return doc
+      const size = layerSize(l)
+      const flat = Math.abs(l.rotation) < 0.01 && size.w > 0 && !((l.flipX || l.flipY) && cropActive(l.crop))
+      const move = spotKeys(doc, l, spot, t ?? doc.time, flat ? cropBox(size.w, size.h, l.crop) : null)
+      const next = { ...doc, layers: doc.layers.map((o) => (o === l ? { ...l, keys: { ...l.keys, ...move.keys } } : o)) }
+      if (!light) return next
+      // рамка загорается на подъезде и гаснет, когда камера трогается назад; едет вместе с записью
+      const box = spot.box ?? { w: doc.width * 0.34, h: doc.height * 0.2 }
+      const go = move.there - move.start
+      const made = applyCommand(next, {
+        type: 'doodle.add',
+        payload: { doodle: { kind: 'light', draw: 0.5 }, color, x: spot.x, y: spot.y, width: box.w, height: box.h, inPoint: +(move.start + go * 0.5).toFixed(3), outPoint: +Math.min(move.end, move.leave + go * 0.3).toFixed(3) }
+      })
+      const had = new Set(doc.layers.map((o) => o.id))
+      const bind = bindOf(sampleLayer(l, move.start))
+      return { ...made, layers: made.layers.map((o) => (had.has(o.id) ? o : { ...o, parent: id, bind, fadeOut: Math.min(0.3, go * 0.4) })) }
     }
     case 'captions.set': {
       const { id, cues } = cmd.payload

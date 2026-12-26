@@ -13,6 +13,7 @@ import {
   type ExportPlan,
   type ExportSettings
 } from '../core/exportSettings'
+import { chaptersOf } from '../core/chapters'
 import { createEnhancer } from '../core/enhance'
 import { renderDocument } from '../core/renderer'
 import { Icon } from './Icon'
@@ -120,6 +121,8 @@ export function ExportDialog(props: {
   const ref = useRef<HTMLDialogElement>(null)
   const view = useRef<HTMLCanvasElement>(null)
   const busy = progress !== null
+  const chapters = chaptersOf(doc)
+  const [copied, setCopied] = useState(false)
   // кусок ролика: по умолчанию между первыми двумя метками, иначе от плейхеда до конца
   const marks = [...(doc.marks ?? [])].map((m) => m.t).sort((a, b) => a - b)
   const [part, setPart] = useState(false)
@@ -308,6 +311,21 @@ export function ExportDialog(props: {
             с
           </label>
           <span className="exp-val">{spanOk ? `${sec(length)} с` : 'конец раньше начала'}</span>
+        </div>
+      )}
+
+      {chapters.list.length > 0 && (
+        <div className="exp-row exp-chapters">
+          <span className="exp-label">Главы YouTube</span>
+          <button
+            type="button"
+            className="btn"
+            title={`${chapters.text}\n\nГлавы берутся из меток с подписью. Вставь список в описание ролика`}
+            onClick={() => void navigator.clipboard.writeText(chapters.text).then(() => setCopied(true))}
+          >
+            {copied ? 'Скопировано' : `Скопировать список (${chapters.list.length})`}
+          </button>
+          {chapters.problem && <span className="exp-warn">{chapters.problem}</span>}
         </div>
       )}
 

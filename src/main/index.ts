@@ -47,6 +47,8 @@ ipcMain.handle('nova:find-media', (_e, name: string) =>
   })
 )
 ipcMain.handle('nova:user-data', () => app.getPath('userData'))
+// записи голоса — это работа человека, а не кэш: кладём туда, где он их найдёт
+ipcMain.handle('nova:voice-dir', () => join(app.getPath('videos'), 'Озвучка Nova'))
 ipcMain.handle('nova:app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged }))
 // папка с эффектами и музыкой: по умолчанию «Видео/Nova», человек может выбрать свою
 ipcMain.handle('nova:library-root', () => join(app.getPath('videos'), 'Nova'))

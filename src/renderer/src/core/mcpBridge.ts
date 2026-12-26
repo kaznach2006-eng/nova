@@ -50,6 +50,7 @@ import { replaceSource } from './replace'
 import { collect, newProject, openPath, relinkTo, save as saveSession } from './session'
 import { mediaPath } from '../../../shared/media'
 import { AIR_LOOK, type Air } from './air'
+import { chaptersOf } from './chapters'
 import { DOODLE_LOOK, type Doodle } from './doodle'
 import { hotWords, titleY, TITLES, wordsOf, type TitleId } from './titles'
 import { overlaySpan } from './importMedia'
@@ -1158,6 +1159,31 @@ async function handle(method: string, p: Record<string, unknown>): Promise<unkno
       bus.dispatch({ type: 'layer.zoom', payload: { id: l.id, kind: kind as ZoomKind, t: p.t === undefined ? undefined : Number(p.t) } })
       return { ok: true }
     }
+    case 'spot': {
+      const l = layerOf(p.id)
+      if (!['video', 'image', 'scene'].includes(l.kind)) throw new Error(`${l.id} — не видео, не фото и не сцена`)
+      const num = (k: string): number | undefined => {
+        if (p[k] === undefined) return undefined
+        const v = Number(p[k])
+        if (!Number.isFinite(v)) throw new Error(`${k}: число`)
+        return v
+      }
+      const [x, y, w, h] = [num('x'), num('y'), num('width'), num('height')]
+      if (x === undefined || y === undefined) throw new Error('x и y — место в пикселях кадра, куда подъехать')
+      if ((w === undefined) !== (h === undefined)) throw new Error('width и height — размер места, нужны оба')
+      await Promise.all([loadVideos(bus.getDocument()), loadImages(bus.getDocument())]) // без размера записи камера заехала бы за её край
+      const doc = bus.getDocument()
+      if (x < 0 || y < 0 || x > doc.width || y > doc.height) throw new Error(`место вне кадра ${doc.width}×${doc.height}`)
+      const before = new Set(doc.layers.map((o) => o.id))
+      bus.dispatch({
+        type: 'layer.spot',
+        payload: { id: l.id, x, y, k: num('zoom'), t: num('t'), sec: num('sec'), hold: num('hold'), back: p.back !== false, light: p.light === true, color: p.color ? String(p.color) : undefined, box: w !== undefined && h !== undefined ? { w: Math.max(8, w), h: Math.max(8, h) } : undefined }
+      })
+      const now = bus.getDocument().layers
+      return { id: l.id, scale: now.find((o) => o.id === l.id)?.keys?.scale, light: now.find((o) => !before.has(o.id))?.id }
+    }
+    case 'chapters':
+      return chaptersOf(bus.getDocument())
     case 'fit': {
       const l = layerOf(p.id)
       if (!['video', 'image', 'scene'].includes(l.kind)) throw new Error(`${l.id} — не видео, не фото и не сцена`)

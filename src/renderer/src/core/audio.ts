@@ -50,6 +50,12 @@ function useTrack(el: HTMLVideoElement, n: number): void {
 
 // Выставить громкость всех видео на момент t: вне своего окна — тишина, на стыках — кросс-фейд.
 // Зовётся на каждом кадре плейбека (короткая сглаживающая постоянная убирает щелчки).
+// Пока пишется озвучка без наушников, ролик играет молча: иначе его звук попал бы в микрофон
+let hushed = false
+export function hushPlayback(v: boolean): void {
+  hushed = v
+}
+
 export function applyAudio(doc: NovaDocument, t: number): void {
   const c = ctx()
   const live = new Set<GainNode>()
@@ -72,7 +78,7 @@ export function applyAudio(doc: NovaDocument, t: number): void {
       } else node.src.connect(node.gain)
       node.fx = v.layer.voiceFx
     }
-    node.gain.gain.setTargetAtTime(levelAt(v, duck, t), c.currentTime, 0.012)
+    node.gain.gain.setTargetAtTime(hushed ? 0 : levelAt(v, duck, t), c.currentTime, 0.012)
   }
   for (const n of nodes.values()) if (!live.has(n.gain)) n.gain.gain.setTargetAtTime(0, c.currentTime, 0.012)
 }

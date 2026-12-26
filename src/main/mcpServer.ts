@@ -278,13 +278,13 @@ const TOOLS: Tool[] = [
   {
     name: 'nova_title',
     description:
-      'Титр в готовом стиле: пара шрифтов, выделенное слово, своё движение на входе и выходе. Для красивых надписей бери его, а не nova_add_text. Без id — добавить, с id — изменить только переданное. style: poster (узкие жирные строки во всю ширину), mag (главное слово крупным курсивом), cinema (разреженные буквы проступают), punch (слова впечатываются, главное на плашке), hand (слово от руки), echo (контуры за словом), log (место и время, печать), glitch (сбой), bars (строки на полосах, нижняя треть), brush (жирные буквы маркером со свечением влетают по одной — инфографика, подписи к рамкам nova_doodle frame, счётчики nova_counter), none — снять стиль. hot — главные слова из текста (по умолчанию самое длинное). color, accent — #rrggbb; x, y — центр px; inPoint, outPoint — секунды (по умолчанию 3 с от бегунка).',
+      'Титр в готовом стиле: пара шрифтов, выделенное слово, своё движение на входе и выходе. Для красивых надписей бери его, а не nova_add_text. Без id — добавить, с id — изменить только переданное. style: poster (узкие жирные строки во всю ширину), mag (главное слово крупным курсивом), cinema (разреженные буквы проступают), punch (слова впечатываются, главное на плашке), hand (слово от руки), echo (контуры за словом), log (место и время, печать), glitch (сбой), bars (строки на полосах, нижняя треть), brush (жирные буквы маркером со свечением влетают по одной — инфографика, подписи к рамкам nova_doodle frame, счётчики nova_counter), neon (неоновая вывеска: буквы загораются по одной и мигают; суммы, призы, цены — «250.000$», цвет свечения задаёт accent), none — снять стиль. hot — главные слова из текста (по умолчанию самое длинное). color, accent — #rrggbb; x, y — центр px; inPoint, outPoint — секунды (по умолчанию 3 с от бегунка).',
     inputSchema: {
       type: 'object',
       properties: {
         id: str,
         text: str,
-        style: { type: 'string', enum: ['poster', 'mag', 'cinema', 'punch', 'hand', 'echo', 'log', 'glitch', 'bars', 'brush', 'none'] },
+        style: { type: 'string', enum: ['poster', 'mag', 'cinema', 'punch', 'hand', 'echo', 'log', 'glitch', 'bars', 'brush', 'neon', 'none'] },
         hot: { type: 'array', items: str },
         color: str,
         accent: str,
@@ -682,7 +682,7 @@ const TOOLS: Tool[] = [
         all: { type: 'boolean' },
         type: {
           type: 'string',
-          enum: ['dissolve', 'dip', 'flash', 'blur', 'slide', 'push', 'wipe', 'iris', 'clock', 'zoom-in', 'zoom-out', 'whip', 'spin', 'glitch', 'split', 'burn', 'roll']
+          enum: ['dissolve', 'dip', 'flash', 'blur', 'slide', 'push', 'wipe', 'iris', 'clock', 'zoom-in', 'zoom-out', 'whip', 'spin', 'glitch', 'split', 'burn', 'roll', 'snow']
         },
         direction: { type: 'string', enum: ['left', 'right', 'up', 'down'] },
         duration: num
@@ -1178,12 +1178,12 @@ const TOOLS: Tool[] = [
   {
     name: 'nova_doodle',
     description:
-      'Пометка от руки поверх кадра, рисуется на глазах: circle — обвести, arrow — изогнутая стрелка (остриё справа вверху; развернуть — rotation через nova_transform), underline — подчеркнуть, cross — крестик, check — галочка, rays — лучики «смотри сюда», frame — скруглённая рамка пунктиром вокруг подписи или предмета (инфографика: «МАШИНА: [рамка с картинкой]»; лучше белым маркером, draw 0.8–1.2). Без id — добавить (по умолчанию circle, жёлтый мел, с бегунка на 3 с, по центру кадра), с id — изменить. ink: chalk — мел, крошится и дрожит; marker — ровная линия. size 0.3..3 — толщина (1), draw 0.1..3 — за сколько секунд рисуется (0.6), seed — другой почерк, color — #rrggbb, x/y — центр в пикселях кадра, width/height — рамка в пикселях, inPoint/outPoint — секунды показа. Чтобы ехала за предметом в записи — nova_follow; исчезать плавно — fadeOut через nova_set_timing.',
+      'Пометка от руки поверх кадра, рисуется на глазах: circle — обвести, arrow — изогнутая стрелка (остриё справа вверху; развернуть — rotation через nova_transform), underline — подчеркнуть, cross — крестик, check — галочка, rays — лучики «смотри сюда», frame — скруглённая рамка пунктиром вокруг подписи или предмета (инфографика: «МАШИНА: [рамка с картинкой]»; лучше белым маркером, draw 0.8–1.2), light — световая рамка: по скруглённому контуру бежит огонёк, для кнопок и строк меню (цвет по умолчанию голубой). Без id — добавить (по умолчанию circle, жёлтый мел, с бегунка на 3 с, по центру кадра), с id — изменить. ink: chalk — мел, крошится и дрожит; marker — ровная линия. size 0.3..3 — толщина (1), draw 0.1..3 — за сколько секунд рисуется (0.6), seed — другой почерк, color — #rrggbb, x/y — центр в пикселях кадра, width/height — рамка в пикселях, inPoint/outPoint — секунды показа. Чтобы ехала за предметом в записи — nova_follow; исчезать плавно — fadeOut через nova_set_timing.',
     inputSchema: {
       type: 'object',
       properties: {
         id: str,
-        kind: { type: 'string', enum: ['circle', 'arrow', 'underline', 'cross', 'check', 'rays', 'frame'] },
+        kind: { type: 'string', enum: ['circle', 'arrow', 'underline', 'cross', 'check', 'rays', 'frame', 'light'] },
         ink: { type: 'string', enum: ['chalk', 'marker'] },
         size: num,
         draw: num,
@@ -1218,6 +1218,27 @@ const TOOLS: Tool[] = [
     run: async (a, call) => {
       await call('zoom', a)
       return `Камера ${a.id}: ${a.kind}`
+    }
+  },
+  {
+    name: 'nova_zoom_to',
+    description:
+      'Наезд камеры в место кадра: запись плавно приближается туда, о чём говорят (кнопка меню, лицо, предмет), стоит и возвращается к общему виду. id — видео, фото или сцена; x/y — центр места в пикселях кадра (посмотри его в nova_frames); width/height — размер места: тогда крупность подбирается сама; zoom 1.05..4 — задать крупность вручную (без размера 1.5). t — когда тронуться (по умолчанию бегунок), sec — сколько едет (0.9), hold — сколько стоит (1.8), back: false — остаться до конца клипа. light: true — зажечь вокруг места световую рамку, она едет вместе с записью; color — её цвет. Ставь t на слово, где место называют. Несколько наездов в одном клипе — несколькими вызовами по порядку времени.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: str, x: num, y: num, width: num, height: num, zoom: num, t: num, sec: num, hold: num, back: { type: 'boolean' }, light: { type: 'boolean' }, color: str },
+      required: ['id', 'x', 'y']
+    },
+    run: async (a, call) => JSON.stringify(await call('spot', a))
+  },
+  {
+    name: 'nova_chapters',
+    description:
+      'Главы для описания ролика на YouTube из меток с подписью активной сцены: готовый текст «0:00 Название». Ставь метки через nova_marks (label — название главы) на начало каждой части; YouTube показывает главы, если их от трёх, каждая от 10 секунд.',
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, call) => {
+      const r = (await call('chapters', {})) as { text: string; problem?: string }
+      return r.text ? `${r.text}${r.problem ? `\n\nВнимание: ${r.problem}` : ''}` : 'Меток с подписью нет: поставь их через nova_marks'
     }
   },
   {

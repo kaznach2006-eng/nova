@@ -1006,6 +1006,7 @@ function MarkCard(props: { mark: Mark | null; anchor: HTMLElement | null; onClos
           />
         ))}
       </div>
+      <p className="mark-card-note">Метки с подписью станут главами для YouTube: список копируется в окне экспорта</p>
     </div>
   )
 }

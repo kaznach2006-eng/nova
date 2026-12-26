@@ -5,7 +5,7 @@ import { balance, clamp, inkOn, pixelScale } from './textKit'
 
 type Ctx = CanvasRenderingContext2D
 
-export type TitleId = 'poster' | 'mag' | 'cinema' | 'punch' | 'hand' | 'echo' | 'log' | 'glitch' | 'bars' | 'brush'
+export type TitleId = 'poster' | 'mag' | 'cinema' | 'punch' | 'hand' | 'echo' | 'log' | 'glitch' | 'bars' | 'brush' | 'neon'
 
 interface Face {
   family: string
@@ -111,6 +111,13 @@ export const TITLES: Record<TitleId, TitleStyle> = {
     hot: { family: 'Shantell Sans', weight: 800, caps: true, size: 1.12, track: -0.02 },
     color: '#ffffff', accent: '#ffffff', align: 'center', lead: 1.3,
     size: 0.11, wide: 0.86, y: 0.3, inTime: 0.42, step: 0.045, outTime: 0.35, by: 'letter'
+  },
+  neon: {
+    name: 'Неон', hint: 'Вывеска: буквы загораются по одной и мигают. Для сумм, призов и цен', sample: { text: 'приз 250.000$', hot: 1 },
+    main: { family: SOFIA, weight: 700, italic: true, caps: true, size: 0.62, track: 0.03 },
+    hot: { family: SOFIA, weight: 800, italic: true, caps: true, size: 1.3, track: 0.015 },
+    color: '#f2faff', accent: '#2f9dff', align: 'center', lead: 1.34, solo: true,
+    size: 0.15, wide: 0.86, y: 0.3, inTime: 0.5, step: 0.07, outTime: 0.4, by: 'letter'
   }
 }
 export const TITLE_IDS = Object.keys(TITLES) as TitleId[]
@@ -485,7 +492,75 @@ function slot(s: Shot, line: Line): void {
   s.ctx.clip()
 }
 
+// Яркость неоновой буквы за первые доли секунды: вспыхнула, погасла, вспыхнула ярче, загорелась
+const STRIKE: [number, number][] = [[0, 0], [0.08, 0.7], [0.18, 0.08], [0.34, 1.15], [0.44, 0.25], [0.56, 0.9], [0.7, 0.75], [1, 1]]
+function strike(a: number): number {
+  if (a <= 0) return 0
+  for (let i = 1; i < STRIKE.length; i++) {
+    const [t1, v1] = STRIKE[i]
+    const [t0, v0] = STRIKE[i - 1]
+    if (a <= t1) return v0 + (v1 - v0) * ((a - t0) / (t1 - t0))
+  }
+  return 1
+}
+
 const DRAW: Record<TitleId, (s: Shot) => void> = {
+  neon(s) {
+    // незажжённая трубка видна тускло; горящая — белая сердцевина и два ореола цвета акцента
+    const out = outAt(s)
+    if (out >= 1) return
+    const show = clamp(s.t / 0.25) * (1 - inCubic(out))
+    const life = Math.min(s.t, 1e4)
+    const weak = Math.floor(rand(s.box.letters + 3) * s.box.letters) // у вывески всегда барахлит одна буква
+    const tubes: { ch: string; x: number; y: number; w: Word; on: number }[] = []
+    for (const line of s.box.lines) {
+      for (const w of line.words) {
+        pen(s.ctx, faceOf(w, s.st), w.size)
+        let head = ''
+        for (const ch of Array.from(w.text)) {
+          const k = tubes.length
+          let on = strike(inAt(s, k, s.box.letters))
+          if (on >= 1 && k === weak && s.t < 1e4) {
+            const beat = life % 3.1
+            if (beat > 2.72 && beat < 2.98) on = Math.floor(beat * 30) % 2 ? 0.35 : 1
+          }
+          // на выходе буквы гаснут вразнобой
+          on *= 1 - strike(clamp((out - rand(k + 11) * 0.5) / 0.5))
+          tubes.push({ ch, x: w.x + s.ctx.measureText(head).width, y: line.y, w, on })
+          head += ch
+        }
+      }
+    }
+    s.ctx.save()
+    s.ctx.shadowColor = 'transparent'
+    // сначала все ореолы, потом все сердцевины: свет соседней буквы не ложится поверх белого
+    for (const glow of [true, false]) {
+      for (const { ch, x, y, w, on } of tubes) {
+        pen(s.ctx, faceOf(w, s.st), w.size)
+        if (glow) {
+          s.ctx.shadowColor = 'transparent'
+          s.ctx.fillStyle = s.accent
+          s.ctx.globalAlpha = s.alpha * show * 0.3
+          s.ctx.fillText(ch, x, y)
+        }
+        if (on <= 0.02) continue
+        s.ctx.globalAlpha = s.alpha * Math.min(1, on)
+        if (glow) {
+          s.ctx.shadowColor = s.accent
+          for (const r of [0.42, 0.16, 0.05]) {
+            s.ctx.shadowBlur = w.size * r * s.k * (0.6 + 0.4 * on)
+            s.ctx.fillText(ch, x, y)
+          }
+        } else {
+          s.ctx.shadowColor = 'transparent'
+          s.ctx.fillStyle = s.color
+          s.ctx.fillText(ch, x, y)
+        }
+      }
+    }
+    s.ctx.restore()
+  },
+
   brush(s) {
     // каждая буква прилетает из глубины с поворотом и встаёт чуть наискось, как написанная от руки;
     // свечение мягкое и белое; на выходе буквы разлетаются вперёд, на зрителя
