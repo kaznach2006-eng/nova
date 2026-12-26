@@ -4,7 +4,7 @@ import { duckCurve, loadDuck } from '../core/duck'
 import { cueText } from '../core/captions'
 import { allBeats, beatTimes, loadRhythms, markGap } from '../core/beats'
 import { LIBRARY_DRAG } from '../core/library'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { bus } from '../core/appBus'
 import { ANIM_PROPS, MARK_COLORS, type AnimProp, type Mark, type MarkColor, type Ease, type Keyframe, type Layer, type NovaDocument, speedOf } from '../core/document'
 import { hasKeys, sampleProp } from '../core/anim'
@@ -34,6 +34,15 @@ const KIND_ICON: Record<Layer['kind'], IconName> = {
   camera: 'camera',
   null: 'link'
 }
+// Имя слоя для людей: у титра — его слова, у файла — без расширения. Переименованный слой показывается как есть
+export const shownName = (l: Layer): string => {
+  if (l.kind === 'text' && /^(Текст|Титр)( \d+)?$/.test(l.name)) return l.text?.split('\n').join(' ').trim() || l.name
+  return l.name.replace(/\.(mp4|mov|mkv|webm|avi|png|jpe?g|webp|gif|mp3|wav|ogg|m4a|flac)$/i, '')
+}
+
+// в таймлайне цвет полосы — вид материала
+const kindClass = (l: Layer): string => `k-${l.air ? 'air' : l.kind}`
+
 export const layerIcon = (l: Layer): IconName => (l.air ? 'air' : KIND_ICON[l.kind])
 
 const PROP_NAME: Record<AnimProp, string> = {
@@ -74,16 +83,13 @@ const dropFocus = (): void => (document.activeElement as HTMLElement | null)?.bl
 type Mode = 'move' | 'in' | 'out'
 
 export interface TimelineProps {
+  scenes: ReactNode // вкладки сцен, стоят в начале полосы
   doc: NovaDocument
   selectedId: string | null
   jointId: string | null
   playing: boolean
-  loop: boolean
-  speed: number
   bezierProp: AnimProp | null
   onPlaying: (v: boolean) => void
-  onLoop: (v: boolean) => void
-  onSpeed: (v: number) => void
   onSelect: (id: string | null) => void
   onJoint: (id: string) => void
   onOpenScene: (id: string) => void
@@ -102,7 +108,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
   const duration = doc.duration
   const scroller = useRef<HTMLDivElement>(null)
   const ruler = useRef<HTMLDivElement>(null)
-  const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT_KEY)) || 236)
+  const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT_KEY)) || 292)
   const [avail, setAvail] = useState(800)
   const [scroll, setScroll] = useState(0)
   const [zoom, setZoom] = useState<number | null>(null) // пикселей в секунде; null — весь ролик в окне
@@ -534,7 +540,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
   const ticks: number[] = []
   const lastTick = Math.min(duration, viewR / pps) + 1e-6
   for (let i = Math.floor(viewL / pps / step); i * step <= lastTick; i++) ticks.push(+(i * step).toFixed(3))
-  const tickName = (t: number): string => (step < 1 ? t.toFixed(1) : duration >= 60 ? clock(t) : String(t))
+  const tickName = (t: number): string => (step < 1 ? t.toFixed(1).replace('.', ',') : duration >= 60 ? clock(t) : String(t))
 
   // приглушение видно на самой волне; громкость соседних дорожек дочитывается в фоне
   const [, setDuckReady] = useState(0)
@@ -594,11 +600,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
       </b>
     )
 
-  const titleOf = (l: Layer): string => {
-    if (l.kind === 'text') return l.text?.split('\n')[0] || l.name
-    if (l.kind === 'scene') return getScene(doc, l.sceneId)?.name ?? l.name
-    return l.name
-  }
+  const titleOf = (l: Layer): string => (l.kind === 'scene' ? getScene(doc, l.sceneId)?.name ?? l.name : shownName(l))
 
   const bar = (l: Layer): JSX.Element => {
     const a = l.inPoint ?? 0
@@ -608,7 +610,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
     return (
       <div
         key={l.id}
-        className={`lclip ${l.kind} ${sel ? 'sel' : ''} ${l.visible === false || l.muted ? 'dim' : ''}`}
+        className={`lclip ${kindClass(l)} ${l.kind} ${sel ? 'sel' : ''} ${l.visible === false || l.muted ? 'dim' : ''}`}
         style={{ left: x(a), width: x(len) }}
         title={`${name}, ${len.toFixed(1)} с\nТащи, чтобы сдвинуть; за края — подрезать`}
         onMouseDown={(e) => dragBar(e, l, 'move')}
@@ -674,63 +676,35 @@ export function Timeline(props: TimelineProps): JSX.Element {
   return (
     <section className="timeline" style={{ height }} aria-label="Таймлайн">
       <div className="tl-resize" onMouseDown={dragHeight} title="Тащи, чтобы изменить высоту таймлайна" />
-      <div className="transport">
+      <div className="tl-bar">
+        {props.scenes}
+        <span className="grow" />
         <button
-          className="btn play"
-          onClick={() => props.onPlaying(!playing)}
-          title="Пробел"
-          aria-label={playing ? 'Пауза' : 'Играть'}
-        >
-          <Icon name={playing ? 'pause' : 'play'} size={16} />
-        </button>
-        <button
-          className={`btn sm ${props.loop ? 'on' : ''}`}
-          onClick={() => props.onLoop(!props.loop)}
-          title={props.loop ? 'Зацикливание включено' : 'Зацикливание выключено'}
-          aria-pressed={props.loop}
-        >
-          <Icon name="loop" size={15} />
-        </button>
-        <select
-          className="speed-select"
-          value={props.speed}
-          onChange={(e) => props.onSpeed(parseFloat(e.target.value) || 1)}
-          title="Скорость воспроизведения"
-        >
-          {[0.25, 0.5, 1, 2, 4].map((s) => (
-            <option key={s} value={s}>
-              {s}×
-            </option>
-          ))}
-        </select>
-        <button
-          className="btn sm with-icon"
+          className="pbtn"
           onClick={props.onSplit}
           disabled={clips.length === 0 && !selected}
           title="Разрезать под плейхедом выбранный слой или клип монтажа (S)"
         >
-          <Icon name="razor" size={14} /> Разрезать
+          <Icon name="razor" size={15} /> Разрезать
         </button>
         <button
-          className="btn sm with-icon"
+          className="pbtn"
           onClick={props.onFreeze}
           disabled={!clips.some((c) => c.kind === 'video' && doc.time >= (c.inPoint ?? 0) && doc.time < (c.outPoint ?? 0))}
           title="Стоп-кадр: кадр клипа под плейхедом застынет на 2 секунды, остальное сдвинется"
         >
-          <Icon name="freeze" size={14} /> Стоп-кадр
+          <Icon name="freeze" size={15} /> Стоп-кадр
         </button>
-        <span className="tcode">
-          {doc.time.toFixed(2)} / {duration.toFixed(2)} с
-        </span>
+        <span className="tbsep" />
         <div className="tl-zoom">
           <button
-            className="zoom-btn"
+            className="pbtn"
             onClick={() => zoomTo(pps / 1.5)}
             disabled={zoomPos === 0}
             title="Отдалить (− или Ctrl+колесо)"
             aria-label="Отдалить таймлайн"
           >
-            −
+            <Icon name="minus" size={13} />
           </button>
           <input
             type="range"
@@ -744,16 +718,16 @@ export function Timeline(props: TimelineProps): JSX.Element {
             aria-label="Масштаб таймлайна"
           />
           <button
-            className="zoom-btn"
+            className="pbtn"
             onClick={() => zoomTo(pps * 1.5)}
             disabled={zoomPos === 1}
             title="Приблизить (+ или Ctrl+колесо)"
             aria-label="Приблизить таймлайн"
           >
-            +
+            <Icon name="plus" size={13} />
           </button>
           <button
-            className="zoom-btn"
+            className="pbtn"
             onClick={() => setZoom(null)}
             disabled={zoomPos === 0}
             title="Весь ролик (Shift+Z)"
@@ -829,7 +803,7 @@ export function Timeline(props: TimelineProps): JSX.Element {
                 return (
                   <div
                     key={c.id}
-                    className={`mclip ${c.id === selectedId ? 'sel' : ''} ${c.visible === false ? 'dim' : ''} ${c.kind}`}
+                    className={`mclip ${kindClass(c)} ${c.id === selectedId ? 'sel' : ''} ${c.visible === false ? 'dim' : ''} ${c.kind}`}
                     style={{ left: x(a), width: Math.max(3, x(len)) }}
                     title={`${titleOf(c)}, ${len.toFixed(1)} с\nТащи, чтобы переставить; за края — подрезать${nested ? '\nДвойной клик — открыть сцену' : ''}`}
                     onDoubleClick={() => nested && c.sceneId && props.onOpenScene(c.sceneId)}
@@ -839,11 +813,13 @@ export function Timeline(props: TimelineProps): JSX.Element {
                     {c.kind === 'video' && strip(c, a, len)}
                     {c.kind === 'video' && wave(c, a, len)}
                     {c.kind === 'video' && volumeLine(c, a, len)}
-                    <span className="mclip-name" style={{ marginLeft: x(c.fadeIn ?? 0), marginRight: x(c.fadeOut ?? 0) }}>
-                      {nested && <Icon name="scene" size={11} />}
-                      {titleOf(c)}
-                      {rateTag(c)}
-                    </span>
+                    {x(len - (c.fadeIn ?? 0)) > 34 && (
+                      <span className="mclip-name" style={{ marginLeft: x(c.fadeIn ?? 0) + 3, marginRight: x(c.fadeOut ?? 0) }}>
+                        {nested && <Icon name="scene" size={11} />}
+                        {titleOf(c)}
+                        {rateTag(c)}
+                      </span>
+                    )}
                     <span className="edge l" onMouseDown={(e) => dragClip(e, c, 'in')} />
                     <span className="edge r" onMouseDown={(e) => dragClip(e, c, 'out')} />
                   </div>

@@ -33,7 +33,7 @@ import { exportMp4, exportNative, mp4Supported } from './core/encode'
 import { applyCommand } from './core/commands'
 import { ANIM_PROPS, BLEND_MODES, ZERO_DEFAULT_PROPS, type NovaDocument, type Layer, type AnimProp, type Ease, type ColorCurves, type CurvePoints, type MatteMode, isUnseen } from './core/document'
 import { Icon } from './ui/Icon'
-import { Timeline, layerIcon } from './ui/Timeline'
+import { Timeline, layerIcon, shownName } from './ui/Timeline'
 import { AudioPanel } from './ui/AudioPanel'
 import { SpeedPanel } from './ui/SpeedPanel'
 import { PausePanel } from './ui/PausePanel'
@@ -70,6 +70,8 @@ import { CoverButton } from './ui/CoverButton'
 import { ChromaPanel } from './ui/ChromaPanel'
 import { CropPanel } from './ui/CropPanel'
 import { HistoryButton } from './ui/HistoryMenu'
+import { ToolRail } from './ui/ToolRail'
+import { Pult } from './ui/Pult'
 import { UpdateBadge } from './ui/UpdateBadge'
 import { ReplaceButton } from './ui/ReplaceButton'
 import { ImprovePanel } from './ui/ImprovePanel'
@@ -269,6 +271,9 @@ export function App(): JSX.Element {
   const selRef = useRef<string | null>(null)
   selRef.current = selectedId
   // выбрано несколько слоёв (Ctrl/Shift+щелчок): все они, вместе с основным selectedId; один — пусто
+  const sideRef = useRef<HTMLElement>(null)
+  const [sideShare, setSideShare] = useState(() => Number(localStorage.getItem('nova.side.share')) || 0.38)
+  const [onlyNow, setOnlyNow] = useState(false)
   const [multi, setMulti] = useState<string[]>([])
   const multiRef = useRef<string[]>([])
   multiRef.current = multi
@@ -736,6 +741,25 @@ export function App(): JSX.Element {
   }, [])
 
   // слой и стык выбираются взаимоисключающе: инспектор показывает что-то одно
+  // граница между списком слоёв и свойствами
+  function dragSide(e: React.MouseEvent): void {
+    e.preventDefault()
+    const box = sideRef.current?.getBoundingClientRect()
+    if (!box) return
+    let v = sideShare
+    const move = (ev: MouseEvent): void => {
+      v = Math.max(0.15, Math.min(0.75, (ev.clientY - box.top) / box.height))
+      setSideShare(v)
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      localStorage.setItem('nova.side.share', String(v))
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
   function selectLayer(id: string | null): void {
     selRef.current = id // следующий щелчок может прийти раньше перерисовки
     multiRef.current = []
@@ -800,6 +824,10 @@ export function App(): JSX.Element {
   // сверху вниз — как на холсте, звук отдельной группой под картинкой
   const topDown = [...doc.layers].reverse()
   const panelLayers = [...topDown.filter((l) => l.kind !== 'audio' && !foldOf(doc.layers, l)), ...topDown.filter((l) => l.kind === 'audio')]
+  // «В кадре»: только то, что видно под плейхедом; выбранный слой из списка не пропадает
+  const listLayers = onlyNow
+    ? panelLayers.filter((l) => l.id === selectedId || (doc.time >= (l.inPoint ?? 0) - 1e-6 && doc.time < (l.outPoint ?? doc.duration)))
+    : panelLayers
   const canStack = !!selected && !selected.trackClip && selected.kind !== 'audio' // у монтажа и звука порядка наложения нет
   const sampled = selected ? sampleLayer(selected, doc.time) : null
 
@@ -1096,12 +1124,21 @@ export function App(): JSX.Element {
   // Сдвиг выбранного слоя стрелками (учитывает анимацию)
   // Шаг на кадр по частоте записи под плейхедом (запись 60 к/с — шаг 1/60 с); где записи нет — 30 к/с.
   // Время встаёт ровно на кадр, поэтому шаги не накапливают ошибку.
-  function stepFrame(dir: 1 | -1): void {
-    const d = bus.getDocument()
+  // выбрал клип на таймлайне или на холсте — его строка в списке слоёв тоже на виду
+  useEffect(() => {
+    if (selectedId) sideRef.current?.querySelector('.layers li.selected')?.scrollIntoView({ block: 'nearest' })
+  }, [selectedId])
+
+  function frameRate(d: NovaDocument): number {
     const v = [...d.layers]
       .reverse()
       .find((l) => l.kind === 'video' && l.src && l.visible !== false && d.time >= (l.inPoint ?? 0) - 1e-6 && d.time < (l.outPoint ?? d.duration))
-    const fps = (v?.src && fpsOf(v.src)) || 30
+    return (v?.src && fpsOf(v.src)) || 30
+  }
+
+  function stepFrame(dir: 1 | -1): void {
+    const d = bus.getDocument()
+    const fps = frameRate(d)
     const t = (Math.round(d.time * fps + 1e-6) + dir) / fps
     bus.apply({ type: 'time.set', payload: { t: Math.max(0, Math.min(d.duration, +t.toFixed(6))) } })
   }
@@ -1566,9 +1603,9 @@ export function App(): JSX.Element {
       onDrop={onDrop}
     >
       <header className="topbar">
-        <span className="brand">Nova</span>
-        <span className="mode">Video</span>
-        <span className="tbsep" />
+        <span className="brand" title="Nova">
+          <Icon name="nova" size={20} />
+        </span>
         <button className="btn" onClick={() => replaceProject(() => newProject(), '')} title="Начать пустой проект">
           Новый
         </button>
@@ -1596,6 +1633,7 @@ export function App(): JSX.Element {
             <Icon name="folder" size={15} />
           </button>
         )}
+        <span className="tbsep" />
         <span className="proj" title={session.path ?? undefined}>
           <span className="proj-name">{session.path ? baseName(session.path).replace(/\.nova$/i, '') : 'Без названия'}</span>
           {session.collecting !== null ? (
@@ -1609,18 +1647,6 @@ export function App(): JSX.Element {
         {session.path && window.novaFiles && <VersionsButton path={session.path} onOpen={(file, at) => void openVersionFile(file, at)} />}
         <div className="spacer" />
         <UpdateBadge />
-        <button
-          className="btn with-icon ai-btn"
-          aria-pressed={chatOpen}
-          onClick={() => toggleChat(!chatOpen)}
-          title={aiLive.length ? `Подключены: ${aiLive.map((c) => clientName(c.name)).join(', ')}` : 'Чат с нейросетью: DeepSeek, Qwen, OpenAI, Claude, Gemini — или подключи Claude Code, Codex, Qwen Code'}
-        >
-          <Icon name="ai" size={14} /> Нейросеть
-          {aiLive.length > 0 && <span className="ai-dot on" aria-label="подключена" />}
-        </button>
-        <button className="btn icon-btn" onClick={() => setKeysOpen(true)} title="Справка: горячие клавиши и что установлено (F1)">
-          <Icon name="keyboard" size={15} />
-        </button>
         <button className="btn icon-btn" onClick={() => bus.undo()} title="Отменить (Ctrl+Z)">
           <Icon name="undo" size={15} />
         </button>
@@ -1628,12 +1654,26 @@ export function App(): JSX.Element {
           <Icon name="redo" size={15} />
         </button>
         <HistoryButton />
+        <span className="tbsep" />
+        <button
+          className="btn with-icon ai-btn"
+          aria-pressed={chatOpen}
+          onClick={() => toggleChat(!chatOpen)}
+          title={aiLive.length ? `Подключены: ${aiLive.map((c) => clientName(c.name)).join(', ')}` : 'Чат с нейросетью: DeepSeek, Qwen, OpenAI, Claude, Gemini — или подключи Claude Code, Codex, Qwen Code'}
+        >
+          <Icon name="ai" size={14} /> <span className="lbl">Нейросеть</span>
+          {aiLive.length > 0 && <span className="ai-dot on" aria-label="подключена" />}
+        </button>
+        <button className="btn icon-btn" onClick={() => setKeysOpen(true)} title="Справка: горячие клавиши и что установлено (F1)">
+          <Icon name="keyboard" size={15} />
+        </button>
+        <span className="tbsep" />
         <CoverButton onDone={showToast} />
         <button className="btn with-icon" onClick={exportPng} title="Сохранить кадр как PNG">
-          <Icon name="download" size={14} /> PNG
+          <Icon name="download" size={14} /> <span className="lbl">PNG</span>
         </button>
         <button className="btn with-icon primary" onClick={() => setExportOpen(true)} disabled={exporting} title="Размер, качество, профили TikTok и YouTube">
-          {exporting ? '● Запись…' : (<><Icon name="download" size={14} /> Экспорт видео</>)}
+          {exporting ? '● Запись…' : (<><Icon name="download" size={14} /> Экспорт</>)}
         </button>
       </header>
 
@@ -1665,80 +1705,72 @@ export function App(): JSX.Element {
       )}
 
       <main className={`workspace ${library ? 'with-library' : ''} ${chatOpen ? 'with-chat' : ''}`}>
-        <aside className="tools">
-          <button className="tool active" title="Выделение и трансформ (активный инструмент)">
-            <Icon name="move" size={18} />
-          </button>
-          <span className="tool-sep" />
-          <button className="tool" onClick={() => pickFiles(ACCEPT.image, 'over')} title="Фото поверх монтажа">
-            <Icon name="image" size={18} />
-          </button>
-          <button className="tool" onClick={() => pickFiles(ACCEPT.video, 'over')} title="Видео поверх монтажа">
-            <Icon name="video" size={18} />
-          </button>
-          <button className="tool" onClick={addText} title="Текст">
-            <Icon name="text" size={18} />
-          </button>
-          <button className="tool" onClick={addSolid} title="Фигура">
-            <Icon name="solid" size={16} />
-          </button>
-          <button className="tool" onClick={addCensor} title="Скрыть: запикселить или размыть ник, номер, лицо">
-            <Icon name="censor" size={16} />
-          </button>
-          <button className="tool" onClick={() => addControl('camera')} title="Камера: наезд, облёт, глубина резкости">
-            <Icon name="camera" size={18} />
-          </button>
-          <button className="tool" onClick={() => addControl('null')} title="Связка: двигать несколько слоёв вместе">
-            <Icon name="link" size={18} />
-          </button>
-          <button className="tool" onClick={addAir} title="Снег, дождь, пыль, искры">
-            <Icon name="air" size={18} />
-          </button>
-          <button className="tool" onClick={addDoodle} title="Пометка от руки: обвести, стрелка, подчеркнуть">
-            <Icon name="doodle" size={18} />
-          </button>
-          <button
-            className={`tool ${job3d.progress ? 'working' : ''}`}
-            onClick={() => setScene3d(true)}
-            title={job3d.progress ? `3D-сцена. ${stageText(job3d.progress)}` : '3D-сцена: пролёт камеры и объёмная надпись'}
-          >
-            <Icon name="cube" size={18} />
-          </button>
-          <button className="tool" onClick={() => pickFiles(ACCEPT.audio, 'over')} title="Музыка или голос">
-            <Icon name="music" size={18} />
-          </button>
-          <button className="tool" onClick={() => setCaptioning({})} title="Автосубтитры">
-            <Icon name="captions" size={18} />
-          </button>
-          <button className="tool" onClick={() => setTextCut(true)} title="Монтаж по тексту: вырезать слова, дубли и оговорки">
-            <Icon name="textcut" size={18} />
-          </button>
-          <button
-            className={`tool emoji-toggle ${emojiAt !== null ? 'active' : ''}`}
-            aria-pressed={emojiAt !== null}
-            onClick={(e) => setEmojiAt(emojiAt !== null ? null : Math.max(60, Math.min(window.innerHeight - 360, e.currentTarget.getBoundingClientRect().top - 40)))}
-            title="Эмодзи-реакции: 😂 🔥 💀 с выскоком"
-          >
-            <Icon name="emoji" size={18} />
-          </button>
-          <span className="tool-sep" />
-          <button
-            className={`tool ${library ? 'active' : ''}`}
-            onClick={() => setLibrary(!library)}
-            aria-pressed={library}
-            title="Библиотека: звуки, музыка, накладки"
-          >
-            <Icon name="library" size={18} />
-          </button>
-          <button
-            className={`tool stash-toggle ${stashAt !== null ? 'active' : ''}`}
-            onClick={(e) => setStashAt(stashAt !== null ? null : Math.max(60, Math.min(window.innerHeight - 440, e.currentTarget.getBoundingClientRect().top - 40)))}
-            aria-pressed={stashAt !== null}
-            title="Мои заготовки: сохранить выбранные слои и вставить в любой проект"
-          >
-            <Icon name="stash" size={17} />
-          </button>
-        </aside>
+        <ToolRail
+          groups={[
+            {
+              id: 'media',
+              icon: 'video',
+              name: 'Медиа',
+              items: [
+                { icon: 'film', name: 'Клип в монтаж', hint: 'Видео и фото встык, можно сразу несколько', kind: 'video', onPick: () => pickFiles(`${ACCEPT.video},${ACCEPT.image}`, 'track') },
+                { icon: 'video', name: 'Видео поверх', hint: 'Вторая запись над монтажом', kind: 'video', onPick: () => pickFiles(ACCEPT.video, 'over') },
+                { icon: 'image', name: 'Фото поверх', hint: 'Картинка, скриншот, логотип', kind: 'image', onPick: () => pickFiles(ACCEPT.image, 'over') }
+              ]
+            },
+            {
+              id: 'text',
+              icon: 'text',
+              name: 'Текст',
+              items: [
+                { icon: 'text', name: 'Титр', hint: 'Надпись, стиль выберешь справа', kind: 'text', onPick: addText },
+                { icon: 'captions', name: 'Автосубтитры', hint: 'Распознать речь и подписать по словам', kind: 'captions', onPick: () => setCaptioning({}) },
+                { icon: 'textcut', name: 'Монтаж по тексту', hint: 'Вырезать слова, дубли и оговорки', onPick: () => setTextCut(true) }
+              ]
+            },
+            {
+              id: 'audio',
+              icon: 'music',
+              name: 'Звук',
+              items: [
+                { icon: 'music', name: 'Музыка или голос', hint: 'Файл с диска на свою дорожку', kind: 'audio', onPick: () => pickFiles(ACCEPT.audio, 'over') },
+                { icon: 'library', name: 'Из библиотеки', hint: 'Удары, вжухи, музыка, засветки', kind: 'audio', onPick: () => setLibrary(true) }
+              ]
+            },
+            {
+              id: 'draw',
+              icon: 'doodle',
+              name: 'Графика',
+              items: [
+                { icon: 'doodle', name: 'Пометка от руки', hint: 'Обвести, стрелка, подчеркнуть', kind: 'solid', onPick: addDoodle },
+                { icon: 'emoji', name: 'Эмодзи-реакция', hint: 'Выскакивает на две секунды', kind: 'solid', onPick: (at) => setEmojiAt(Math.max(60, Math.min(window.innerHeight - 360, at))) },
+                { icon: 'solid', name: 'Фигура', hint: 'Прямоугольник, круг, плашка под текст', kind: 'solid', onPick: addSolid },
+                { icon: 'censor', name: 'Скрыть', hint: 'Пиксели или размытие на ник, номер, лицо', kind: 'solid', onPick: addCensor }
+              ]
+            },
+            {
+              id: 'fx',
+              icon: 'air',
+              name: 'Эффекты',
+              busy: job3d.progress ? `3D-сцена. ${stageText(job3d.progress)}` : undefined,
+              items: [
+                { icon: 'air', name: 'Частицы', hint: 'Снег, дождь, пыль, искры', kind: 'camera', onPick: addAir },
+                { icon: 'camera', name: 'Камера', hint: 'Наезд, облёт, глубина резкости', kind: 'camera', onPick: () => addControl('camera') },
+                { icon: 'link', name: 'Связка', hint: 'Двигать несколько слоёв вместе', kind: 'camera', onPick: () => addControl('null') },
+                { icon: 'cube', name: '3D-сцена', hint: job3d.progress ? stageText(job3d.progress) : 'Пролёт камеры и объёмная надпись', kind: 'camera', onPick: () => setScene3d(true) }
+              ]
+            },
+            null,
+            { id: 'library', icon: 'library', name: 'Библиотека', on: library, onToggle: () => setLibrary(!library) },
+            {
+              id: 'stash',
+              icon: 'stash',
+              name: 'Заготовки',
+              className: 'stash-toggle',
+              on: stashAt !== null,
+              onToggle: (at) => setStashAt(stashAt !== null ? null : Math.max(60, Math.min(window.innerHeight - 440, at - 40)))
+            }
+          ]}
+        />
         {emojiAt !== null && (
           <EmojiPanel
             top={emojiAt}
@@ -1775,13 +1807,20 @@ export function App(): JSX.Element {
           />
         )}
 
+        <section className="stage" aria-label="Кадр">
         <div className="canvas-void" ref={voidRef}>
           {exporting && <div className="rec-badge">● Идёт запись видео…</div>}
           {doc.layers.length === 0 && (
             <div className="empty-state">
-              <div className="empty-title">Пустой холст</div>
-              <div className="empty-hint">
-                Перетащи сюда фото, видео или музыку, либо открой проект (Ctrl+O)
+              <div className="empty-title">Добавь первую запись</div>
+              <div className="empty-hint">Видео, фото и музыку можно просто перетащить в это окно</div>
+              <div className="empty-actions">
+                <button className="btn primary with-icon" onClick={() => pickFiles(`${ACCEPT.video},${ACCEPT.image}`, 'track')}>
+                  <Icon name="film" size={15} /> Выбрать видео и фото
+                </button>
+                <button className="btn" onClick={() => void openProject()} title="Ctrl+O">
+                  Открыть проект
+                </button>
               </div>
               <RecentList onOpen={(p) => void openRecent(p)} />
             </div>
@@ -1799,36 +1838,77 @@ export function App(): JSX.Element {
             onMouseDown={onCanvasMouseDown}
             onMouseMove={onCanvasHover}
           />
-          <div className="zoom-bar">
-            <button className="zoom-btn" title="Отдалить (Ctrl+колесо)" onClick={() => zoomBy(1 / 1.25)}>−</button>
-            <button className="zoom-btn val" title="Сбросить к 100%" onClick={() => setZoom(1)}>
-              {Math.round(currentZoom() * 100)}%
+        </div>
+        <Pult
+          time={doc.time}
+          duration={doc.duration}
+          playing={playing}
+          onPlaying={setPlaying}
+          onSeek={(t) => bus.dispatch({ type: 'time.set', payload: { t } })}
+          onStep={stepFrame}
+          loop={loop}
+          onLoop={setLoop}
+          speed={speed}
+          onSpeed={setSpeed}
+          zoom={currentZoom()}
+          fit={zoom === 'fit'}
+          onZoom={zoomBy}
+          onFit={() => setZoom('fit')}
+          onFull={() => setZoom(1)}
+          safe={safe}
+          safeHint={doc.height > doc.width * 1.2 ? 'Зоны TikTok, Shorts и Reels: что закроют подпись, кнопки и поиск. В ролик не попадает' : 'Рамка 5% от краёв: титры держать внутри. В ролик не попадает'}
+          onSafe={() => {
+            localStorage.setItem('nova.safeZones', safe ? '0' : '1')
+            setSafe(!safe)
+          }}
+        />
+        </section>
+
+        <aside className="side" ref={sideRef}>
+          <section className="panel layers-panel" style={{ height: `${sideShare * 100}%` }}>
+          <div className="panel-title">
+            Слои <span className="count">{panelLayers.length}</span>
+            <button className="pbtn" aria-pressed={onlyNow} onClick={() => setOnlyNow(!onlyNow)} title="Показывать только слои, которые видны под плейхедом">
+              В кадре
             </button>
-            <button className="zoom-btn" title="Приблизить (Ctrl+колесо)" onClick={() => zoomBy(1.25)}>+</button>
-            <button className="zoom-btn" title="Вписать в окно" onClick={() => setZoom('fit')}>
-              <Icon name="fit" size={14} />
+            <span className="grow" />
+          <div className="layer-ops">
+            <button className="pbtn" onClick={() => reorder('up')} disabled={!canStack} title="Выше">
+              <Icon name="up" size={14} />
+            </button>
+            <button className="pbtn" onClick={() => reorder('down')} disabled={!canStack} title="Ниже">
+              <Icon name="down" size={14} />
+            </button>
+            <button className="pbtn" onClick={duplicateSelected} disabled={!selected} title="Дублировать (Ctrl+D)">
+              <Icon name="duplicate" size={14} />
             </button>
             <button
-              className="zoom-btn safe-btn"
-              aria-pressed={safe}
-              title={doc.height > doc.width * 1.2 ? 'Зоны TikTok, Shorts и Reels: что закроют подпись, кнопки и поиск. В ролик не попадает' : 'Рамка 5% от краёв: титры держать внутри. В ролик не попадает'}
-              onClick={() => {
-                localStorage.setItem('nova.safeZones', safe ? '0' : '1')
-                setSafe(!safe)
-              }}
+              className="pbtn"
+              onClick={copyAnim}
+              disabled={!selected || !selected.keys}
+              title="Копировать анимацию"
             >
-              Зоны
+              <Icon name="copy-keys" size={14} />
+            </button>
+            <button
+              className="pbtn"
+              onClick={pasteAnim}
+              disabled={!selected || !hasAnimClip}
+              title="Вставить анимацию"
+            >
+              <Icon name="paste-keys" size={14} />
+            </button>
+            <button className="pbtn danger" onClick={removeSelected} disabled={!selected} title="Удалить (Del)">
+              <Icon name="trash" size={14} />
             </button>
           </div>
-        </div>
-
-        <aside className="panel">
-          <div className="panel-title">Слои</div>
+          </div>
+          {listLayers.length === 0 && <div className="layers-empty">{panelLayers.length ? 'Под плейхедом ничего нет' : 'Здесь появятся клипы, титры и звук'}</div>}
           <ul className="layers">
-            {panelLayers.map((l) => (
+            {listLayers.map((l) => (
               <li
                 key={l.id}
-                className={l.id === selectedId ? 'selected' : multi.includes(l.id) ? 'selected also' : ''}
+                className={`k-${l.air ? 'air' : l.kind} ${l.id === selectedId ? 'selected' : multi.includes(l.id) ? 'selected also' : ''} ${l.visible === false || l.muted ? 'off' : ''}`}
                 onClick={(e) => {
                   if (e.ctrlKey || e.metaKey) toggleMulti(l.id)
                   else if (e.shiftKey) rangeMulti(l.id, panelLayers)
@@ -1885,7 +1965,7 @@ export function App(): JSX.Element {
                       setRenamingId(l.id)
                     }}
                   >
-                    {l.name}
+                    {shownName(l)}
                   </span>
                 )}
                 {l.kind === 'null' && doc.layers.some((o) => o.parent === l.id) && (
@@ -1905,44 +1985,13 @@ export function App(): JSX.Element {
               </li>
             ))}
           </ul>
-          <div className="layer-ops">
-            <button className="btn sm" onClick={() => reorder('up')} disabled={!canStack} title="Выше">
-              <Icon name="up" size={14} />
-            </button>
-            <button className="btn sm" onClick={() => reorder('down')} disabled={!canStack} title="Ниже">
-              <Icon name="down" size={14} />
-            </button>
-            <button className="btn sm" onClick={duplicateSelected} disabled={!selected} title="Дублировать (Ctrl+D)">
-              <Icon name="duplicate" size={14} />
-            </button>
-            <button
-              className="btn sm"
-              onClick={copyAnim}
-              disabled={!selected || !selected.keys}
-              title="Копировать анимацию"
-            >
-              <Icon name="copy-keys" size={14} />
-            </button>
-            <button
-              className="btn sm"
-              onClick={pasteAnim}
-              disabled={!selected || !hasAnimClip}
-              title="Вставить анимацию"
-            >
-              <Icon name="paste-keys" size={14} />
-            </button>
-            <button className="btn sm danger" onClick={removeSelected} disabled={!selected} title="Удалить (Del)">
-              <Icon name="trash" size={14} />
-            </button>
-          </div>
-
-          <div className="panel-title">{joint ? 'Переход' : 'Свойства'}</div>
+          </section>
+          <div className="side-split" onMouseDown={dragSide} onDoubleClick={() => setSideShare(0.4)} title="Тащи, чтобы изменить высоту списка слоёв" />
+          <section className="panel props-panel">
+          <div className="panel-title">{joint ? 'Переход' : multi.length > 1 ? `Выбрано слоёв: ${multi.length}` : selected ? shownName(selected) : 'Ролик'}</div>
           <div className="inspector">
             {multi.length > 1 && (
               <div className="multi-bar">
-                <div className="multi-count">
-                  Выбрано слоёв: <b>{multi.length}</b>
-                </div>
                 <div className="multi-hint">Тащи любой из них на холсте — поедут все. Стрелки двигают все сразу.</div>
                 <div className="multi-align" role="group" aria-label="Выровнять между собой">
                   {(
@@ -2003,7 +2052,7 @@ export function App(): JSX.Element {
             )}
             {!joint && !sampled && (
               <>
-                <div className="sep">Документ</div>
+                <div className="sep">Формат</div>
                 <div className="format-row">
                   {(
                     [
@@ -2049,7 +2098,7 @@ export function App(): JSX.Element {
                   />
                 </label>
                 <label className="field">
-                  <span className="field-wide">Длит., с</span>
+                  <span className="field-wide">Длительность, с</span>
                   <input
                     type="number"
                     min={0.1}
@@ -2229,7 +2278,7 @@ export function App(): JSX.Element {
                 )}
                 {selected.kind === 'video' && (
                   <>
-                    <div className="sep">Клип{Number.isFinite(selected.vduration) ? ` (источник ${selected.vduration!.toFixed(1)}с)` : ''}</div>
+                    <div className="sep">Клип{Number.isFinite(selected.vduration) ? `, в записи ${selected.vduration!.toFixed(1).replace('.', ',')} с` : ''}</div>
                     <ReplaceButton layer={selected} onDone={showToast} />
                     {/* клипу монтажа место задаёт дорожка */}
                     {!selected.trackClip && (
@@ -2583,16 +2632,18 @@ export function App(): JSX.Element {
               </>
             )}
           </div>
+          </section>
         </aside>
         {chatOpen && <ChatPanel onClose={() => toggleChat(false)} onConnect={() => setAiOpen(true)} />}
       </main>
 
-      {(() => {
+
+      <Timeline
+        scenes={(() => {
         const list = doc.scenes && doc.scenes.length ? doc.scenes : null
         const activeId = doc.activeSceneId
         return (
           <div className="scenes-bar">
-            <span className="scenes-label">Сцены</span>
             {list ? (
               list.map((s) => (
                 <div
@@ -2667,18 +2718,12 @@ export function App(): JSX.Element {
           </div>
         )
       })()}
-
-      <Timeline
         doc={doc}
         selectedId={selectedId}
         jointId={jointId}
         playing={playing}
-        loop={loop}
-        speed={speed}
         bezierProp={bezierProp}
         onPlaying={setPlaying}
-        onLoop={setLoop}
-        onSpeed={setSpeed}
         onSelect={selectLayer}
         onJoint={selectJoint}
         onOpenScene={switchScene}

@@ -41,7 +41,7 @@ export function CoverButton(props: { onDone: (text: string) => void }): JSX.Elem
   return (
     <div className="recent-wrap" ref={box}>
       <button className={`btn with-icon ${open ? 'on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Обложка из кадра под плейхедом">
-        <Icon name="image" size={14} /> Обложка
+        <Icon name="image" size={14} /> <span className="lbl">Обложка</span>
       </button>
       {open && (
         <form

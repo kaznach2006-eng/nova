@@ -65,7 +65,12 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
-    backgroundColor: '#1e1f22', // графит из DESIGN.md — чтобы не мигало белым при старте
+    minWidth: 1100,
+    minHeight: 680,
+    backgroundColor: '#121213', // --bg-app: чтобы не мигало белым при старте
+    // шапка Nova стоит на месте системного заголовка, кнопки окна рисует Windows
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#121213', symbolColor: '#c4c4c9', height: 43 },
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

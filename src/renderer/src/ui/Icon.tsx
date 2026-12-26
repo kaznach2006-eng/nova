@@ -52,6 +52,11 @@ export type IconName =
   | 'volume'
   | 'volume-off'
   | 'plus'
+  | 'minus'
+  | 'nova'
+  | 'to-start'
+  | 'frame-back'
+  | 'frame-next'
   | 'close'
   | 'transition'
   | 'film'
@@ -235,6 +240,12 @@ const PATHS: Record<IconName, JSX.Element> = {
       <path d="M10.8 6.3 L13.8 9.3 M13.8 6.3 L10.8 9.3" />
     </>
   ),
+  minus: <path d="M3.5 8 H12.5" />,
+  // знак Nova — та же звезда, что на значке приложения
+  nova: <path d="M8 0.6 C8.7 4.6 11.4 7.3 15.4 8 C11.4 8.7 8.7 11.4 8 15.4 C7.3 11.4 4.6 8.7 0.6 8 C4.6 7.3 7.3 4.6 8 0.6 Z" fill="currentColor" stroke="none" />,
+  'to-start': <path d="M4 3.5 V12.5 M12 4 L6.5 8 L12 12 Z" />,
+  'frame-back': <path d="M10 4 L5.5 8 L10 12" />,
+  'frame-next': <path d="M6 4 L10.5 8 L6 12" />,
   plus: <path d="M8 3.5 V12.5 M3.5 8 H12.5" />,
   close: <path d="M4 4 L12 12 M12 4 L4 12" />,
   gear: (

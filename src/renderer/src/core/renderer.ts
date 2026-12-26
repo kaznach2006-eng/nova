@@ -1004,7 +1004,7 @@ function drawOutline(ctx: CanvasRenderingContext2D, layer: Layer, px: number): v
   ctx.save()
   ctx.filter = 'none'
   ctx.globalAlpha = 1
-  ctx.strokeStyle = '#4c8dff'
+  ctx.strokeStyle = '#5b9aff'
   ctx.lineWidth = 1.5 * px
   ctx.setLineDash([6 * px, 4 * px])
   ctx.beginPath()
@@ -1021,7 +1021,7 @@ function drawSelection(ctx: CanvasRenderingContext2D, layer: Layer, px: number):
   ctx.save()
   ctx.filter = 'none'
   ctx.globalAlpha = 1
-  ctx.strokeStyle = '#4c8dff'
+  ctx.strokeStyle = '#5b9aff'
   ctx.lineWidth = 1.5 * px
 
   // контур слоя

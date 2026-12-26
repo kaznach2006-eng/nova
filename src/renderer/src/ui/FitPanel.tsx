@@ -75,8 +75,8 @@ const CORNERS: { id: Corner; name: string; title: string }[] = [
 
 // вертикальный кадр делится на верх и низ, горизонтальный — на левую и правую половины
 const HALVES: { id: Half; name: string; title: string }[] = [
-  { id: 'top', name: '▀', title: 'в верхнюю половину кадра' },
-  { id: 'bottom', name: '▄', title: 'в нижнюю половину кадра' },
-  { id: 'left', name: '▌', title: 'в левую половину кадра' },
-  { id: 'right', name: '▐', title: 'в правую половину кадра' }
+  { id: 'top', name: 'Верх', title: 'в верхнюю половину кадра' },
+  { id: 'bottom', name: 'Низ', title: 'в нижнюю половину кадра' },
+  { id: 'left', name: 'Слева', title: 'в левую половину кадра' },
+  { id: 'right', name: 'Справа', title: 'в правую половину кадра' }
 ]
